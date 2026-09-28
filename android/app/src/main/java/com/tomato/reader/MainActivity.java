@@ -26,6 +26,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
@@ -165,6 +166,8 @@ public final class MainActivity extends Activity {
         scroll.addView(chapterBody);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+        scroll.setOnScrollChangeListener((View view, int x, int y, int oldX, int oldY) ->
+                getPreferences(0).edit().putInt(scrollKey(), y).apply());
         renderChapter(chapterTitle, scroll);
     }
 
@@ -172,7 +175,8 @@ public final class MainActivity extends Activity {
         Chapter chapter = chapters.get(currentChapter);
         heading.setText(chapter.title);
         chapterBody.setText(Html.fromHtml(chapter.content, Html.FROM_HTML_MODE_COMPACT));
-        scroll.scrollTo(0, 0);
+        int savedScroll = getPreferences(0).getInt(scrollKey(), 0);
+        scroll.post(() -> scroll.scrollTo(0, savedScroll));
         getPreferences(0).edit().putInt("chapter_" + currentBookId, currentChapter).apply();
     }
 
@@ -187,8 +191,10 @@ public final class MainActivity extends Activity {
 
     private List<Chapter> readText(File file) throws Exception {
         String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-        return List.of(new Chapter(file.getName(), "<pre>" + escapeHtml(text) + "</pre>"));
+        return Collections.singletonList(new Chapter(file.getName(), "<pre>" + escapeHtml(text) + "</pre>"));
     }
+
+    private String scrollKey() { return "scroll_" + currentBookId + "_" + currentChapter; }
 
     private JSONArray readBooks() {
         String raw = getPreferences(0).getString("books", "[]");
