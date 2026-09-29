@@ -1,55 +1,35 @@
 # 维护指南
 
-这份文档记录本项目日常维护时推荐执行的检查流程，重点避免 Cargo feature 组合误用。
+本仓库只维护 `mobile/` 中的 Android 阅读器。应用使用 Expo/React Native；界面编排、番茄请求、网页解析、书籍导入和 SQLite 持久化分别有独立文件负责。
 
-## Feature 组合约定
+## 模块边界
 
-`official-api` 与 `no-official-api` 是互斥 feature，不能使用 `--all-features`。
+- `mobile/App.tsx`：用户流程和界面状态。
+- `mobile/src/tomatoApi.ts`：番茄接口请求。
+- `mobile/src/tomatoDownload.ts`：章节下载、TXT 生成和书架登记流程。
+- `mobile/src/fanqieHtml.ts`：官网 HTML 和字体映射解析。
+- `mobile/src/epub.ts`：TXT/EPUB 解析。
+- `mobile/src/libraryRepository.ts`：书架、阅读进度与阅读设置的数据库访问。
 
-推荐维护时覆盖以下组合：
+新增阅读器状态字段时，在仓储层集中处理数据库默认值和兼容迁移；新增官网解析规则时，保留未知字符检查，并同步维护 `THIRD_PARTY_NOTICES.md`。
 
-1. 默认组合：`official-api + tts + clipboard + clipboard-arboard`
-2. 无官方 API 组合：`--no-default-features --features no-official-api`
-3. 跨平台/轻量构建可按需测试：`--no-default-features --features official-api,tts-native,clipboard`
+## 本地开发
 
-## 本地检查
-
-Windows PowerShell：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\maintain.ps1
+```sh
+cd mobile
+npm ci
+npm start
 ```
 
-Linux/macOS/Git Bash：
+类型检查：
 
-```bash
-bash ./scripts/maintain.sh
+```sh
+cd mobile
+npx tsc --noEmit
 ```
 
-脚本会执行：
+Android 真机或模拟器构建流程见 [mobile/README.md](mobile/README.md)。Expo 生成的 `mobile/android/` 不手工编辑；原生配置通过 Expo 配置维护。
 
-- `cargo fmt --all -- --check`
-- `cargo test`
-- `cargo clippy --all-targets -- -D warnings`
-- `cargo test --no-default-features --features no-official-api`
-- `cargo clippy --no-default-features --features no-official-api --all-targets -- -D warnings`
-- `cargo tree -d`
+## 自动化
 
-如果只想快速验证默认路径：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\maintain.ps1 -SkipNoOfficial -SkipTree
-```
-
-## 提交前建议
-
-- 业务行为变更：补单元测试或集成测试。
-- 依赖变更：查看 `cargo tree -d`，避免引入明显重复/过重依赖。
-- feature 变更：同步更新本文件、`Cargo.toml` feature 注释和 CI。
-- 发布相关变更：确认 `.github/workflows/build-rust.yml` 的目标平台仍能覆盖。
-
-## 已知维护重点
-
-- PDF 相关依赖链会引入旧版 `image/time`，如果包体积成为问题，可考虑把 PDF 输出拆成可选 feature。
-- 默认 `tts` 依赖较重；如需更轻发布包，可考虑提供默认关闭 TTS 的 lite 构建。
-- Web UI 与 TUI 都是用户入口，涉及配置/下载流程时建议同时验证两边行为。
+PR 的质量工作流执行 TypeScript 类型检查。仓库没有旧 Rust/桌面客户端构建流程。

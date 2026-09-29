@@ -1,0 +1,27 @@
+{
+  "name": "tomato-novel-reader",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "expo": "~57.0.25",
+    "expo-document-picker": "~57.0.2",
+    "expo-file-system": "~57.0.7",
+    "expo-sqlite": "~57.0.3",
+    "expo-status-bar": "~57.0.1",
+    "fast-xml-parser": "^5.11.1",
+    "fflate": "^0.8.3",
+    "json5": "^2.2.3",
+    "react": "19.2.3",
+    "react-native": "0.86.3"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.2",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android"
+  },
+  "private": true,
+  "description": "Expo-based Android reader for Tomato Novel Downloader"
+}

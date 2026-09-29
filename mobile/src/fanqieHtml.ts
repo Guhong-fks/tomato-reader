@@ -1,0 +1,481 @@
+import { parse as parseJson5 } from 'json5';
+
+// PUA mapping for the observed Tomato Novel reader font (dc027189e0ba4cd).
+// Attribution and license: THIRD_PARTY_NOTICES.md.
+const FONT_MAP: Record<number, string> = {
+  0xE3E9: '在',
+  0xE3EC: '家',
+  0xE3EE: '然',
+  0xE3EF: '表',
+  0xE3F0: '场',
+  0xE3F2: '要',
+  0xE3F3: '只',
+  0xE3F5: '和',
+  0xE3F8: '别',
+  0xE3F9: '还',
+  0xE3FB: '现',
+  0xE3FC: '儿',
+  0xE3FD: '岁',
+  0xE400: '此',
+  0xE401: '象',
+  0xE404: '出',
+  0xE406: '工',
+  0xE407: '相',
+  0xE409: '男',
+  0xE40A: '直',
+  0xE40E: '都',
+  0xE40F: '平',
+  0xE410: '文',
+  0xE411: '什',
+  0xE414: '将',
+  0xE415: '真',
+  0xE416: 't',
+  0xE417: '那',
+  0xE41A: '会',
+  0xE41B: '立',
+  0xE41C: '些',
+  0xE41E: '是',
+  0xE41F: '十',
+  0xE420: '张',
+  0xE422: '气',
+  0xE423: '大',
+  0xE424: '爱',
+  0xE425: '两',
+  0xE426: '命',
+  0xE427: '全',
+  0xE428: '后',
+  0xE429: '东',
+  0xE42A: '性',
+  0xE42B: '通',
+  0xE42C: '被',
+  0xE430: '接',
+  0xE431: '而',
+  0xE432: '感',
+  0xE433: '车',
+  0xE434: '山',
+  0xE436: '了',
+  0xE437: '常',
+  0xE438: '以',
+  0xE439: '何',
+  0xE43A: '可',
+  0xE43B: '话',
+  0xE43C: '先',
+  0xE43F: '叫',
+  0xE440: '轻',
+  0xE444: '着',
+  0xE445: '变',
+  0xE449: '个',
+  0xE44A: '说',
+  0xE44B: '少',
+  0xE44C: '色',
+  0xE44D: '里',
+  0xE44E: '安',
+  0xE44F: '花',
+  0xE450: '远',
+  0xE452: '难',
+  0xE454: '放',
+  0xE457: '认',
+  0xE458: '面',
+  0xE459: '道',
+  0xE45D: '地',
+  0xE45E: '度',
+  0xE460: '好',
+  0xE461: '机',
+  0xE465: '把',
+  0xE467: '同',
+  0xE468: '水',
+  0xE46A: '没',
+  0xE46C: '电',
+  0xE46E: '像',
+  0xE471: '为',
+  0xE473: '白',
+  0xE474: '几',
+  0xE477: '看',
+  0xE478: '但',
+  0xE479: '第',
+  0xE47A: '加',
+  0xE47B: '候',
+  0xE47C: '作',
+  0xE47D: '上',
+  0xE47F: '住',
+  0xE480: '有',
+  0xE481: '法',
+  0xE483: '事',
+  0xE484: '应',
+  0xE485: '位',
+  0xE486: '利',
+  0xE487: '你',
+  0xE488: '声',
+  0xE489: '身',
+  0xE48B: '问',
+  0xE48D: '女',
+  0xE48E: '他',
+  0xE490: '比',
+  0xE498: '边',
+  0xE49A: '对',
+  0xE49B: '所',
+  0xE49D: '活',
+  0xE49E: '回',
+  0xE49F: '意',
+  0xE4A0: '到',
+  0xE4A2: '从',
+  0xE4A4: '知',
+  0xE4A5: '又',
+  0xE4A6: '内',
+  0xE4A8: '点',
+  0xE4AA: '三',
+  0xE4AF: '正',
+  0xE4B1: '夫',
+  0xE4B2: '向',
+  0xE4B4: '听',
+  0xE4B5: '更',
+  0xE4B7: '得',
+  0xE4B8: '告',
+  0xE4B9: '并',
+  0xE4BA: '本',
+  0xE4BC: '过',
+  0xE4BD: '记',
+  0xE4BF: '让',
+  0xE4C0: '打',
+  0xE4C2: '人',
+  0xE4C3: '就',
+  0xE4C4: '者',
+  0xE4C5: '去',
+  0xE4C8: '体',
+  0xE4C9: '做',
+  0xE4CA: '经',
+  0xE4CC: '走',
+  0xE4CD: '如',
+  0xE4CE: '孩',
+  0xE4D1: '给',
+  0xE4D2: '使',
+  0xE4D5: '最',
+  0xE4DA: '等',
+  0xE4DD: '行',
+  0xE4DE: '一',
+  0xE4DF: '条',
+  0xE4E0: '果',
+  0xE4E1: '动',
+  0xE4E2: '光',
+  0xE4E3: '门',
+  0xE4E4: '头',
+  0xE4E5: '见',
+  0xE4E7: '自',
+  0xE4E9: '成',
+  0xE4EA: '处',
+  0xE4EB: '天',
+  0xE4EC: '能',
+  0xE4ED: '于',
+  0xE4EE: '名',
+  0xE4EF: '其',
+  0xE4F0: '发',
+  0xE4F1: '总',
+  0xE4F3: '的',
+  0xE4F4: '死',
+  0xE4F5: '手',
+  0xE4F6: '入',
+  0xE4F7: '路',
+  0xE4F8: '进',
+  0xE4F9: '心',
+  0xE4FA: '来',
+  0xE4FC: '时',
+  0xE4FD: '力',
+  0xE4FE: '多',
+  0xE4FF: '开',
+  0xE500: '已',
+  0xE501: '许',
+  0xE503: '至',
+  0xE505: '很',
+  0xE508: '小',
+  0xE509: '与',
+  0xE50B: '想',
+  0xE50D: '么',
+  0xE50E: '分',
+  0xE50F: '生',
+  0xE510: '口',
+  0xE511: '再',
+  0xE514: '次',
+  0xE515: '西',
+  0xE517: '种',
+  0xE518: '带',
+  0xE51B: '实',
+  0xE51C: '情',
+  0xE51D: '才',
+  0xE51E: '这',
+  0xE521: '我',
+  0xE522: '神',
+  0xE523: '格',
+  0xE524: '长',
+  0xE525: '觉',
+  0xE526: '间',
+  0xE527: '年',
+  0xE528: '眼',
+  0xE529: '无',
+  0xE52A: '不',
+  0xE52D: '结',
+  0xE52F: '友',
+  0xE530: '信',
+  0xE531: '下',
+  0xE532: '却',
+  0xE533: '重',
+  0xE534: '己',
+  0xE535: '老',
+  0xE537: '音',
+  0xE538: '字',
+  0xE53B: '明',
+  0xE53C: '之',
+  0xE53D: '前',
+  0xE53E: '高',
+  0xE541: '目',
+  0xE542: '太',
+  0xE545: '起',
+  0xE547: '她',
+  0xE548: '也',
+  0xE54A: '用',
+  0xE54B: '方',
+  0xE54C: '子',
+  0xE54E: '每',
+  0xE54F: '理',
+  0xE550: '便',
+  0xE551: '四',
+  0xE552: '数',
+  0xE553: '期',
+  0xE554: '中',
+  0xE556: '外',
+  0xE557: '样',
+  0xE55A: '们',
+  0xE55B: '任',
+  0xE3EA: '主',
+  0xE3EB: '特',
+  0xE3ED: '军',
+  0xE42E: '它',
+  0xE42F: '乐',
+  0xE442: '士',
+  0xE464: '写',
+  0xE46B: '书',
+  0xE48A: '国',
+  0xE494: '巷',
+  0xE49C: '金',
+  0xE4AB: '定',
+  0xE4B3: '德',
+  0xE4D6: '笑',
+  0xE506: '界',
+  0xE402: '月',
+  0xE40B: '失',
+  0xE40C: '世',
+  0xE418: '当',
+  0xE421: '学',
+  0xE435: '公',
+  0xE447: '快',
+  0xE453: '师',
+  0xE456: '报',
+  0xE463: '民',
+  0xE466: '万',
+  0xE469: '人',
+  0xE46D: '吃',
+  0xE475: '日',
+  0xE476: '卧',
+  0xE47E: '拉',
+  0xE48C: '马',
+  0xE491: '父',
+  0xE499: '美',
+  0xE4A7: '因',
+  0xE4C7: '满',
+  0xE4D3: '物',
+  0xE4D7: '部',
+  0xE4D9: '员',
+  0xE4DB: '受',
+  0xE4E6: '往',
+  0xE4E8: '解',
+  0xE4F2: '母',
+  0xE504: '觉',
+  0xE50C: '代',
+  0xE512: '妈',
+  0xE516: '风',
+  0xE52B: '亲',
+  0xE52C: '关',
+  0xE53A: '呢',
+  0xE559: '海',
+  0xE405: '战',
+  0xE413: '号',
+  0xE4B0: '或',
+  0xE4C6: '原',
+  0xE513: '望',
+};
+
+export type DecodedReaderChapter = { title: string; text: string };
+
+export function decodeReaderHtml(html: string, fallbackTitle: string): DecodedReaderChapter {
+  const marker = html.indexOf('window.__INITIAL_STATE__');
+  if (marker < 0) throw new Error('网页 HTML 中没有找到章节数据');
+  const equals = html.indexOf('=', marker);
+  if (equals < 0) throw new Error('网页章节数据格式无效');
+  const start = html.indexOf('{', equals);
+  if (start < 0) throw new Error('网页章节数据为空');
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+  for (let index = start; index < html.length; index += 1) {
+    const char = html[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) { end = index + 1; break; }
+    }
+  }
+  if (end < 0) throw new Error('网页章节数据不完整');
+
+  let state: any;
+  const stateJson = html.slice(start, end);
+  try { state = JSON.parse(stateJson); }
+  catch {
+    try {
+      state = parseJson5(stateJson);
+    } catch (json5Error) {
+      let remainingError: unknown = json5Error;
+      const normalizedJson = replaceUndefinedValues(stateJson);
+      if (normalizedJson !== stateJson) {
+        try {
+          state = parseJson5(normalizedJson);
+          remainingError = undefined;
+        } catch (error) {
+          remainingError = error;
+        }
+      }
+      if (remainingError === undefined) {
+        // JSON5 is safe to parse; missing JavaScript values are normalized to null.
+      } else {
+        const parseMessage = remainingError instanceof Error ? remainingError.message : '';
+        const positionMatch = parseMessage.match(/\bat\s+(\d+):(\d+)\b/i);
+        const summary = /unexpected end|end of input/i.test(parseMessage)
+          ? '数据可能被截断'
+          : /expected|invalid character|invalid token/i.test(parseMessage)
+            ? '状态对象格式异常'
+            : '无法识别状态对象格式';
+        if (positionMatch) {
+          const line = Number(positionMatch[1]);
+          const column = Number(positionMatch[2]);
+          const lines = stateJson.split(/\r?\n/);
+          const offset = lines.slice(0, line - 1).reduce((sum, value) => sum + value.length + 1, 0) + column - 1;
+          const codePoint = stateJson.codePointAt(offset);
+          const code = codePoint === undefined ? 'unknown' : `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`;
+          let inString = false;
+          let escaped = false;
+          for (let index = 0; index < offset; index += 1) {
+            const character = stateJson[index];
+            if (inString) {
+              if (escaped) escaped = false;
+              else if (character === '\\') escaped = true;
+              else if (character === '"') inString = false;
+            } else if (character === '"') inString = true;
+          }
+          throw new Error(`网页章节数据无法解析（${summary}，第 ${line} 行第 ${column} 列 ${code}，${inString ? '字符串内' : '结构位置'}）`);
+        }
+        throw new Error(`网页章节数据无法解析（${summary}）`);
+      }
+    }
+  }
+  const chapter = state?.reader?.chapterData;
+  if (!chapter || typeof chapter.content !== 'string' || !chapter.content.trim()) {
+    throw new Error('网页未提供章节正文，请检查章节是否可正常访问');
+  }
+  const rawTitle = typeof chapter.title === 'string' && chapter.title.trim() ? chapter.title : fallbackTitle;
+  const title = decodeEntities(decodeFontText(rawTitle)).trim();
+  if (/[\uE000-\uF8FF]/.test(title)) throw new Error(`${title} 含有尚未识别的标题字体字符`);
+  const decoded = decodeFontText(chapter.content);
+  const text = htmlToText(decoded);
+  if (!text) throw new Error(`${title} 没有解析到正文`);
+  const unknownFontCodes = [...new Set(Array.from(text)
+    .map((character) => character.codePointAt(0)!)
+    .filter((code) => code >= 0xe000 && code <= 0xf8ff && !FONT_MAP[code]))]
+    .sort((left, right) => left - right);
+  if (unknownFontCodes.length > 0) {
+    const codes = unknownFontCodes.slice(0, 12)
+      .map((code) => `U+${code.toString(16).toUpperCase()}`).join(', ');
+    throw new Error(`${title} 含有尚未识别的字体字符（${unknownFontCodes.length} 种：${codes}），已停止保存以避免乱码`);
+  }
+  return { title, text };
+}
+
+function htmlToText(html: string) {
+  const plain = html
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<(br|\/p|\/div|\/section|\/article|\/h[1-6]|\/li|\/tr)\b[^>]*>/gi, '\n')
+    .replace(/<p\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[\t\u00a0 ]+/g, ' ');
+  return decodeEntities(plain)
+    .split('\n').map((line) => line.trim()).filter(Boolean).join('\n\n');
+}
+
+function decodePuaEntities(value: string) {
+  return value.replace(/&#(?:x([\da-f]+)|(\d+));/gi, (entity, hex: string | undefined, decimal: string | undefined) => {
+    const code = hex ? parseInt(hex, 16) : Number(decimal);
+    return code >= 0xe000 && code <= 0xf8ff ? String.fromCharCode(code) : entity;
+  });
+}
+
+function replaceUndefinedValues(source: string) {
+  let result = '';
+  let quote = '';
+  let escaped = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      result += character;
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === quote) quote = '';
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      result += character;
+      continue;
+    }
+    if (source.startsWith('undefined', index)) {
+      const previous = source[index - 1] ?? '';
+      const next = source[index + 9] ?? '';
+      let delimiter = index + 9;
+      while (/\s/.test(source[delimiter] ?? '')) delimiter += 1;
+      const isIdentifierCharacter = (value: string) => /[A-Za-z0-9_$]/.test(value);
+      if (!isIdentifierCharacter(previous) && !isIdentifierCharacter(next)
+        && [',', '}', ']'].includes(source[delimiter] ?? '')) {
+        result += 'null';
+        index += 'undefined'.length - 1;
+        continue;
+      }
+    }
+    result += character;
+  }
+  return result;
+}
+
+function decodeFontText(value: string) {
+  return decodePuaEntities(value).replace(/[\uE000-\uF8FF]/g, (glyph) =>
+    FONT_MAP[glyph.charCodeAt(0)] ?? glyph,
+  );
+}
+
+function decodeEntities(value: string) {
+  return value
+    .replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}

@@ -451,7 +451,7 @@ jobs:
                         '只有在“关键信息缺失会阻断处理”时才设置 needs_info=true。',
                         'need_more_info_items 必须是简短、低门槛、非技术化的补充建议（最多 2 条）。',
                         '不要要求普通用户提供架构设计、隐私策略、性能评估、复杂集成说明等专业材料。',
-                        '项目背景：Tomato-Novel-Downloader 是 Rust 编写的番茄小说下载器，包含 TUI/Web UI、EPUB/TXT 输出、断点续传、搜索、配置、Docker、Termux、Edge TTS、有声小说生成、Official-API/no-official-api 双模式等功能。',
+                        '项目背景：Tomato Novel Reader 的目标是在 Android 上从番茄小说官网获取正文、保存到本地并离线阅读。当前入口是 Expo/React Native 应用 mobile/，支持书籍搜索、章节目录、官网正文解码、TXT 本地书架，以及 EPUB/TXT 导入阅读；业务实现由移动端 TypeScript 负责。',
                         '涉及第三方接口、VIP/登录能力、批量滥用、违法转载等内容时，应参考项目 README 与策略文档，避免要求用户提供敏感信息或引导绕过限制。',
                         '重复判断规则：只使用两类来源判断重复：① AI 关键词生成 + GitHub Issue Search 召回的候选 Issues；② AI_NOT_FIX_CASES.md 策略文档中维护者精选的锚点案例。',
                         'Closed 候选或策略锚点只有在语义高度一致时才可作为 Duplicate 目标；不要只因关键词相同就判重复。',
