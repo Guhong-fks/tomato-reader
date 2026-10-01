@@ -303,6 +303,81 @@ const FONT_MAP: Record<number, string> = {
   0xE513: '望',
 };
 
+// Supplemental mappings from the MIT-licensed GID table listed in THIRD_PARTY_NOTICES.md.
+const FONT_MAP_SUPPLEMENT: Record<number, string> = {
+  0xE4FB: 'h',
+  0xE472: 'y',
+  0xE520: 'E',
+  0xE42D: '1',
+  0xE555: 'C',
+  0xE46F: '斯',
+  0xE45A: 'S',
+  0xE451: '7',
+  0xE482: 'r',
+  0xE4C1: 'f',
+  0xE54D: '英',
+  0xE4BB: 'q',
+  0xE493: 'A',
+  0xE558: 'a',
+  0xE3FA: 'g',
+  0xE495: 'N',
+  0xE446: '尔',
+  0xE3F1: '4',
+  0xE546: '稜',
+  0xE543: 'e',
+  0xE4DC: 'k',
+  0xE441: 'M',
+  0xE470: '5',
+  0xE4AC: '8',
+  0xE53F: 'P',
+  0xE549: 'W',
+  0xE403: '3',
+  0xE536: '2',
+  0xE540: 'B',
+  0xE50A: 'Z',
+  0xE4CB: 'K',
+  0xE455: 't',
+  0xE4D0: 'G',
+  0xE544: '9',
+  0xE45C: '克',
+  0xE497: 'X',
+  0xE507: 'n',
+  0xE4AD: 'R',
+  0xE40D: 'F',
+  0xE462: 'U',
+  0xE539: 'm',
+  0xE4A3: 'j',
+  0xE43D: 'p',
+  0xE448: 'l',
+  0xE408: 'o',
+  0xE52E: '0',
+  0xE502: 'd',
+  0xE45F: 'I',
+  0xE3F4: 'v',
+  0xE4A9: 'Q',
+  0xE43E: 'i',
+  0xE3E8: 'D',
+  0xE3F7: '6',
+  0xE41D: 'u',
+  0xE412: 'V',
+  0xE4AE: 'b',
+  0xE4BE: 'L',
+  0xE48F: 'Y',
+  0xE519: 'J',
+  // Corrected values where the local table disagreed with the licensed GID table.
+  0xE469: '新',
+  0xE476: '教',
+  0xE504: '由',
+  0xE416: 'T',
+  0xE494: 'H',
+  0xE413: 'O',
+};
+
+const FONT_FAMILY_ID = 'dc027189e0ba4cd';
+type FontMap = Readonly<Record<number, string>>;
+const COMPLETE_FONT_MAP: FontMap = { ...FONT_MAP, ...FONT_MAP_SUPPLEMENT };
+const EMPTY_FONT_MAP: FontMap = {};
+
 export type DecodedReaderChapter = { title: string; text: string };
 
 export function decodeReaderHtml(html: string, fallbackTitle: string): DecodedReaderChapter {
@@ -389,19 +464,34 @@ export function decodeReaderHtml(html: string, fallbackTitle: string): DecodedRe
     throw new Error('网页未提供章节正文，请检查章节是否可正常访问');
   }
   const rawTitle = typeof chapter.title === 'string' && chapter.title.trim() ? chapter.title : fallbackTitle;
-  const title = decodeEntities(decodeFontText(rawTitle)).trim();
-  if (/[\uE000-\uF8FF]/.test(title)) throw new Error(`${title} 含有尚未识别的标题字体字符`);
-  const decoded = decodeFontText(chapter.content);
+  const { fontMap, fontIds } = selectFontMap(html);
+  const title = decodeEntities(decodeFontText(rawTitle, fontMap)).trim();
+  const unknownTitleCodes = findUnknownFontCodes(title, fontMap);
+  if (unknownTitleCodes.length > 0) {
+    throw unknownFontError(title, '标题', unknownTitleCodes, fontIds);
+  }
+  const decoded = decodeFontText(chapter.content, fontMap);
   const text = htmlToText(decoded);
   if (!text) throw new Error(`${title} 没有解析到正文`);
-  const unknownFontCodes = [...new Set(Array.from(text)
-    .map((character) => character.codePointAt(0)!)
-    .filter((code) => code >= 0xe000 && code <= 0xf8ff && !FONT_MAP[code]))]
-    .sort((left, right) => left - right);
-  if (unknownFontCodes.length > 0) {
-    const codes = unknownFontCodes.slice(0, 12)
-      .map((code) => `U+${code.toString(16).toUpperCase()}`).join(', ');
-    throw new Error(`${title} 含有尚未识别的字体字符（${unknownFontCodes.length} 种：${codes}），已停止保存以避免乱码`);
+  const unknownBodyCodes = findUnknownFontCodes(text, fontMap);
+  if (unknownBodyCodes.length > 0) {
+    throw unknownFontError(title, '正文', unknownBodyCodes, fontIds);
+  }
+  return { title, text };
+}
+
+export function decodeReaderContentHtml(contentHtml: string, fallbackTitle: string): DecodedReaderChapter {
+  const { fontMap, fontIds } = selectFontMap(contentHtml);
+  const title = decodeEntities(decodeFontText(fallbackTitle, fontMap)).trim();
+  const unknownTitleCodes = findUnknownFontCodes(title, fontMap);
+  if (unknownTitleCodes.length > 0) {
+    throw unknownFontError(title, '标题', unknownTitleCodes, fontIds);
+  }
+  const text = htmlToText(decodeFontText(contentHtml, fontMap));
+  if (!text) throw new Error(`${title} 没有解析到正文`);
+  const unknownBodyCodes = findUnknownFontCodes(text, fontMap);
+  if (unknownBodyCodes.length > 0) {
+    throw unknownFontError(title, '正文', unknownBodyCodes, fontIds);
   }
   return { title, text };
 }
@@ -462,9 +552,61 @@ function replaceUndefinedValues(source: string) {
   return result;
 }
 
-function decodeFontText(value: string) {
+function decodeFontText(value: string, fontMap: FontMap = COMPLETE_FONT_MAP) {
   return decodePuaEntities(value).replace(/[\uE000-\uF8FF]/g, (glyph) =>
-    FONT_MAP[glyph.charCodeAt(0)] ?? glyph,
+    fontMap[glyph.charCodeAt(0)] ?? glyph,
+  );
+}
+
+function selectFontMap(html: string): { fontMap: FontMap; fontIds: string[] } {
+  const ids = new Set<string>();
+  const patterns = [
+    /font-family\s*:\s*["']?([a-f\d]{12,32})/gi,
+    /([a-f\d]{12,32})\.woff2?(?=[?#'")\s]|$)/gi,
+  ];
+  for (const pattern of patterns) {
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(html)) !== null) {
+      ids.add(match[1].toLowerCase());
+    }
+  }
+  const fontIds = [...ids].sort();
+  if (fontIds.includes(FONT_FAMILY_ID)) {
+    return { fontMap: COMPLETE_FONT_MAP, fontIds };
+  }
+  if (fontIds.length > 0) {
+    return { fontMap: EMPTY_FONT_MAP, fontIds };
+  }
+  return { fontMap: COMPLETE_FONT_MAP, fontIds };
+}
+
+function findUnknownFontCodes(value: string, fontMap: FontMap) {
+  const counts = new Map<number, number>();
+  for (const character of Array.from(value)) {
+    const code = character.codePointAt(0)!;
+    if (code >= 0xe000 && code <= 0xf8ff && !fontMap[code]) {
+      counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([code, count]) => ({ code, count }))
+    .sort((left, right) => left.code - right.code);
+}
+
+function unknownFontError(
+  title: string,
+  section: string,
+  unknownCodes: Array<{ code: number; count: number }>,
+  fontIds: string[],
+) {
+  const labels = unknownCodes.slice(0, 12)
+    .map(({ code, count }) => 'U+' + code.toString(16).toUpperCase() + (count > 1 ? ' ×' + count : ''))
+    .join(', ');
+  const omitted = unknownCodes.length > 12 ? ' 等' : '';
+  const version = fontIds.length > 0 ? '；检测到字体标识：' + fontIds.join(', ') : '';
+  return new Error(
+    title + ' 的' + section + '含有尚未识别的字体字符（' + unknownCodes.length + ' 种：'
+    + labels + omitted + version + '），已停止保存以避免乱码',
   );
 }
 

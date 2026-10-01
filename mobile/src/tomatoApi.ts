@@ -1,4 +1,7 @@
-import { decodeReaderHtml, type DecodedReaderChapter } from './fanqieHtml';
+import type { DecodedReaderChapter } from './fanqieHtml';
+import { downloaderRequest as request, isStandaloneDownloader } from './downloaderClient';
+import { nativeSourceList, nativeResolveBook, nativeSearchBooks, nativeBookCatalog, nativeReaderChapter } from './nativeSources';
+import { cachedReaderChapter } from './chapterCache';
 
 export type RemoteBook = {
   id: string;
@@ -6,20 +9,62 @@ export type RemoteBook = {
   author: string;
   description: string;
   coverUrl: string;
+  sourceId?: string;
+  sourceName?: string;
+  resourceUrl?: string;
 };
 
-export type RemoteChapter = { id: string; title: string };
+export type RemoteChapter = { id: string; title: string; accessible?: boolean };
+export type RemoteCatalog = { title: string; chapters: RemoteChapter[]; sourceId?: string; sourceName?: string; author?: string };
+export type RemoteSource = { id: string; name: string; searchable: boolean };
 
-const SEARCH_URL = 'https://novel.snssdk.com/api/novel/channel/homepage/search/search/v1/';
-const DIRECTORY_URL = 'https://fanqienovel.com/api/reader/directory/detail';
+export function validRemoteId(value: string): boolean {
+  return /^[0-9]{1,30}$/.test(value) || /^(?:web~[A-Za-z0-9_-]{1,2048}|[a-z][a-z0-9_]{0,39}~[A-Za-z0-9_-]{1,240})$/.test(value);
+}
 
-export async function searchBooks(keyword: string): Promise<RemoteBook[]> {
-  const queries = makeSearchQueries(keyword);
+export async function getDownloadSources(): Promise<RemoteSource[]> {
+  if (isStandaloneDownloader()) return nativeSourceList.map((source) => ({ ...source }));
+  const health = await request('/api/health', 8000);
+  if (!isRecord(health) || health.multiSource !== true) return [];
+  const data = await request('/api/sources');
+  if (!isRecord(data) || !Array.isArray(data.sources)) throw new Error('下载服务返回无效书源列表');
+  return data.sources.map((item) => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string'
+      || !/^[a-z][a-z0-9_]{0,39}$/.test(item.id) || typeof item.searchable !== 'boolean') {
+      throw new Error('下载服务返回无效书源');
+    }
+    return { id: item.id, name: item.name, searchable: item.searchable };
+  });
+}
+
+export async function resolveBookLink(url: string): Promise<RemoteBook> {
+  if (isStandaloneDownloader()) return nativeResolveBook(url);
+  const data = await request(`/api/resolve?url=${encodeURIComponent(url)}`);
+  if (!isRecord(data) || typeof data.id !== 'string' || !validRemoteId(data.id) || typeof data.title !== 'string') {
+    throw new Error('下载服务无法识别该小说链接');
+  }
+  return { id: data.id, title: cleanText(data.title), author: '', description: '', coverUrl: '',
+    sourceId: getText(data, 'sourceId'), sourceName: getText(data, 'sourceName') };
+}
+
+export function bookIdFromInput(value: string): string | undefined {
+  const input = value.trim();
+  if (/^[0-9]{1,30}$/.test(input)) return input;
+  try {
+    const url = new URL(input);
+    if (!['http:', 'https:'].includes(url.protocol) || !['fanqienovel.com', 'www.fanqienovel.com'].includes(url.hostname)) return;
+    return /^\/page\/([0-9]{1,30})\/?$/.exec(url.pathname)?.[1];
+  } catch { return; }
+}
+
+export async function searchBooks(keyword: string, source?: string, onWarnings?: (message: string) => void): Promise<RemoteBook[]> {
+  if (isStandaloneDownloader()) {
+    const books = await nativeSearchBooks(keyword, source, onWarnings);
+    return books.sort((left, right) => scoreSearchResult(right, keyword) - scoreSearchResult(left, keyword));
+  }
+  const queries = source && source !== 'tomato' ? [keyword.trim()] : makeSearchQueries(keyword);
   const responses = await Promise.allSettled(queries.map(async (query) => {
-    const params = new URLSearchParams({
-      aid: '1967', app_name: 'novelapp', device_platform: 'android', offset: '0', q: query,
-    });
-    return request(`${SEARCH_URL}?${params.toString()}`);
+    return request(`/api/search?q=${encodeURIComponent(query)}${source ? `&source=${encodeURIComponent(source)}` : ''}`, source ? 90000 : 20000);
   }));
   const successfulResponses = responses.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
   if (successfulResponses.length === 0) {
@@ -27,21 +72,28 @@ export async function searchBooks(keyword: string): Promise<RemoteBook[]> {
     throw failure?.status === 'rejected' ? failure.reason : new Error('搜索失败');
   }
   const unique = new Map<string, RemoteBook>();
+  const warningSources = new Set<string>();
   for (const data of successfulResponses) {
+    if (isRecord(data) && Array.isArray(data.warnings)) {
+      for (const item of data.warnings) if (isRecord(item)) warningSources.add(getText(item, 'sourceId'));
+    }
     const candidates = findArrays(data, (item) => getText(item, 'book_id', 'bookId', 'id') !== '');
     for (const item of candidates.flat()) {
       const id = getText(item, 'book_id', 'bookId', 'id');
       const title = getText(item, 'book_name', 'bookName', 'title', 'name');
-      if (!id || !title || unique.has(id)) continue;
+      if (!validRemoteId(id) || !title || unique.has(id)) continue;
       unique.set(id, {
         id,
         title: cleanText(title),
         author: cleanText(getText(item, 'author', 'author_name', 'authorName')),
         description: cleanText(getText(item, 'abstract', 'description', 'book_abstract')),
-        coverUrl: getText(item, 'thumb_url', 'thumbUrl', 'cover', 'cover_url'),
+        coverUrl: getText(item, 'thumb_url', 'thumbUrl', 'cover', 'cover_url', 'coverUrl'),
+        sourceId: getText(item, 'sourceId') || 'tomato',
+        sourceName: getText(item, 'sourceName') || '番茄（第三方 API）',
       });
     }
   }
+  onWarnings?.(warningSources.size ? `${warningSources.size} 个书源请求失败，已显示其余结果；可选择单个书源重试。` : '');
   return [...unique.values()]
     .map((book, index) => ({ book, index, score: scoreSearchResult(book, keyword) }))
     .filter((item) => item.score > 0)
@@ -103,67 +155,50 @@ function normalizeSearchText(value: string): string {
 }
 
 export async function getBookChapters(bookId: string): Promise<RemoteChapter[]> {
-  const data = await request(`${DIRECTORY_URL}?bookId=${encodeURIComponent(bookId)}`, 45000);
-  const chapters: RemoteChapter[] = [];
-  const visit = (value: unknown) => {
-    if (Array.isArray(value)) {
-      value.forEach(visit);
-      return;
-    }
-    if (!isRecord(value)) return;
-    const id = getText(value, 'itemId', 'item_id', 'chapterId', 'chapter_id', 'id');
-    const title = getText(value, 'title', 'chapter_title', 'chapterName');
-    if (id && title) chapters.push({ id, title: cleanText(title) });
-    else Object.values(value).forEach(visit);
-  };
-  visit(data);
+  return (await getBookCatalog(bookId)).chapters;
+}
+
+export async function getBookCatalog(bookId: string): Promise<RemoteCatalog> {
+  if (!validRemoteId(bookId)) throw new Error('小说 ID 无效');
+  if (isStandaloneDownloader() || bookId.startsWith('web~')) return nativeBookCatalog(bookId);
+  const data = await request(`/api/books/${encodeURIComponent(bookId)}/chapters`, 45000);
+  if (!isRecord(data) || typeof data.title !== 'string' || !data.title.trim() || !Array.isArray(data.chapters)) {
+    throw new Error('下载服务返回无效目录');
+  }
   const unique = new Map<string, RemoteChapter>();
-  chapters.forEach((chapter) => { if (!unique.has(chapter.id)) unique.set(chapter.id, chapter); });
-  return [...unique.values()];
+  for (const chapter of data.chapters) {
+    if (!isRecord(chapter) || typeof chapter.id !== 'string' || !validRemoteId(chapter.id)
+      || typeof chapter.title !== 'string' || !cleanText(chapter.title)) throw new Error('下载服务返回无效章节');
+    if (!unique.has(chapter.id)) unique.set(chapter.id, { id: chapter.id, title: cleanText(chapter.title),
+      ...(typeof chapter.accessible === 'boolean' ? { accessible: chapter.accessible } : {}) });
+  }
+  if (!unique.size) throw new Error('下载服务没有返回章节目录');
+  return { title: cleanText(data.title), chapters: [...unique.values()],
+    sourceId: getText(data, 'sourceId'), sourceName: getText(data, 'sourceName') };
 }
 
 export async function getReaderChapter(
+  bookId: string,
   chapterId: string,
   fallbackTitle: string,
   signal?: AbortSignal,
 ): Promise<DecodedReaderChapter> {
-  if (!/^\d+$/.test(chapterId)) throw new Error('章节 ID 无效');
-  const response = await fetch(`https://fanqienovel.com/reader/${chapterId}?enter_from=reader`, {
-    signal,
-    headers: {
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36',
-    },
-  });
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new Error(`官方网页没有提供「${fallbackTitle}」的阅读页正文（章节 ID ${chapterId}，HTTP 404）；无法从该章节 HTML 解码。`);
-    }
-    throw new Error(`获取「${fallbackTitle}」失败：HTTP ${response.status}（章节 ID ${chapterId}）`);
-  }
-  return decodeReaderHtml(await response.text(), fallbackTitle);
+  return cachedReaderChapter(bookId, chapterId, fallbackTitle, signal,
+    () => fetchReaderChapter(bookId, chapterId, fallbackTitle, signal),
+    bookId.startsWith('web~') ? 'web-title-checked-v1' : undefined);
 }
 
-async function request(url: string, timeoutMs = 15000): Promise<unknown> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) TomatoReader/1.0' },
-    });
-    if (!response.ok) throw new Error(`服务返回 HTTP ${response.status}`);
-    const text = await response.text();
-    if (!text.trim()) throw new Error('服务返回空响应');
-    return JSON.parse(text) as unknown;
-  } catch (error) {
-    if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
-      throw new Error('请求超时，请检查网络后重试');
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeout);
+async function fetchReaderChapter(bookId: string, chapterId: string, fallbackTitle: string, signal?: AbortSignal): Promise<DecodedReaderChapter> {
+  if (!validRemoteId(bookId) || !validRemoteId(chapterId)) throw new Error('小说或章节 ID 无效');
+  if (isStandaloneDownloader() || bookId.startsWith('web~')) return nativeReaderChapter(bookId, chapterId, fallbackTitle, signal);
+  const result = await request(`/api/books/${encodeURIComponent(bookId)}/download`, 180000, signal, { chapterIds: [chapterId] });
+  if (!isRecord(result) || !Array.isArray(result.chapters)) throw new Error('下载服务返回无效章节');
+  const chapter = result.chapters[0];
+  if (!isRecord(chapter) || chapter.id !== chapterId || typeof chapter.text !== 'string' || !chapter.text.trim()) {
+    throw new Error('下载服务没有返回请求的章节正文');
   }
+  if (/[\uE000-\uF8FF]/.test(chapter.text)) throw new Error('正文包含未知字体字符，已停止保存');
+  return { title: getText(chapter, 'title') || fallbackTitle, text: chapter.text };
 }
 
 function findArrays(value: unknown, matches: (item: Record<string, unknown>) => boolean): Record<string, unknown>[][] {

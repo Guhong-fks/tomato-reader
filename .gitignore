@@ -187,3 +187,8 @@ target/
 # Added by cargo
 
 /target
+
+# Local migration backups and downloader runtime data
+/.local-backups/
+/downloader/data/
+**/.test-*/

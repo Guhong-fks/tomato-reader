@@ -1,10 +1,11 @@
-name: Mobile quality checks
+name: Reader and downloader quality checks
 
 on:
   pull_request:
     branches: ["main", "dev"]
     paths:
       - "mobile/**"
+      - "downloader/**"
       - ".github/workflows/quality.yml"
   workflow_dispatch:
 
@@ -30,3 +31,19 @@ jobs:
       - name: Typecheck
         working-directory: mobile
         run: npx tsc --noEmit
+      - name: Download and update regressions
+        working-directory: mobile
+        run: npm test
+
+  downloader:
+    name: Python API and storage tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: downloader/requirements.txt
+      - run: python -m pip install -r downloader/requirements.txt
+      - run: python -m unittest discover -s downloader/tests -v

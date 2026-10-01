@@ -6,6 +6,9 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "plugins": [
+      "./plugins/withDownloaderNetworkSecurity"
+    ],
     "android": {
       "package": "com.tomato.reader.mobile",
       "versionCode": 1,

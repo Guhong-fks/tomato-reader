@@ -1,12 +1,14 @@
 import { StatusBar } from 'expo-status-bar';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
+import { strFromU8 } from 'fflate';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   Alert,
   FlatList,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -20,17 +22,28 @@ import { createLocalId } from './src/id';
 import {
   defaultReaderPreferences,
   loadBooks,
+  loadDownloaderUrl,
+  loadDownloaderMode,
   loadProgress,
   loadReaderPreferences,
+  loadTomatoChapterIds,
   persistBook,
+  persistDownloaderUrl,
+  persistDownloaderMode,
   persistProgress,
   persistReaderPreferences,
   removeBookFromLibrary,
+  saveTomatoBookSource,
   type Book,
   type ReaderPreferences,
 } from './src/libraryRepository';
-import { downloadTomatoBook } from './src/tomatoDownload';
-import { getBookChapters, searchBooks, type RemoteBook, type RemoteChapter } from './src/tomatoApi';
+import { appendTomatoChapters, chaptersAfterSaved, downloadTomatoBook, recoverTomatoUpdates } from './src/tomatoDownload';
+import { checkDownloaderConnection, configureDownloader, configureDownloaderMode, type DownloaderMode } from './src/downloaderClient';
+import { bookIdFromInput, getBookCatalog, getBookChapters, getDownloadSources, resolveBookLink, searchBooks,
+  getReaderChapter, type RemoteBook, type RemoteChapter, type RemoteSource } from './src/tomatoApi';
+import WebNovelBrowser, { WebPageWorker } from './src/WebNovelBrowser';
+import { inspectWebCatalog } from './src/webNovelSources';
+import type { WebPageSnapshot } from './src/webPageSession';
 
 type Screen = { kind: 'shelf' } | { kind: 'reader'; book: Book };
 
@@ -46,13 +59,28 @@ export default function App() {
   const [pageTurnMode, setPageTurnMode] = useState<ReaderPreferences['pageTurnMode']>('scroll');
   const [busy, setBusy] = useState(false);
   const [deletingBookId, setDeletingBookId] = useState('');
+  const [updatingBookId, setUpdatingBookId] = useState('');
+  const [updatePausePending, setUpdatePausePending] = useState(false);
+  const [bookUpdateProgress, setBookUpdateProgress] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showDirectory, setShowDirectory] = useState(false);
   const [showReaderSettings, setShowReaderSettings] = useState(false);
   const [showRemote, setShowRemote] = useState(false);
+  const [downloaderUrl, setDownloaderUrl] = useState('');
+  const [connectedUrl, setConnectedUrl] = useState('');
+  const [downloaderMode, setDownloaderMode] = useState<DownloaderMode>('native');
+  const [connecting, setConnecting] = useState(false);
   const [remoteQuery, setRemoteQuery] = useState('');
   const [remoteBooks, setRemoteBooks] = useState<RemoteBook[]>([]);
+  const [remoteSources, setRemoteSources] = useState<RemoteSource[]>([]);
+  const [sourceScope, setSourceScope] = useState('');
+  const [showWebBrowser, setShowWebBrowser] = useState(false);
+  const [browserQuery, setBrowserQuery] = useState('');
+  const [webPreview, setWebPreview] = useState('');
+  const [webVerified, setWebVerified] = useState(false);
+  const [searchWarning, setSearchWarning] = useState('');
+  const [loadingSources, setLoadingSources] = useState(false);
   const [selectedRemote, setSelectedRemote] = useState<RemoteBook | null>(null);
   const [remoteChapters, setRemoteChapters] = useState<RemoteChapter[]>([]);
   const [chapterRangeStart, setChapterRangeStart] = useState('1');
@@ -65,6 +93,7 @@ export default function App() {
   const pageTransitionX = useRef(new Animated.Value(0)).current;
   const pageTurnBusy = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const updatePauseRequested = useRef(false);
   const restoreLastPage = useRef(false);
   const pageTurnReady = useRef(true);
   const pageMetrics = useRef({ viewportHeight: 0, viewportWidth: 0, contentHeight: 0, scrollY: 0 });
@@ -72,8 +101,18 @@ export default function App() {
 
   const refresh = useCallback(async () => setBooks(await loadBooks()), []);
   useEffect(() => {
-    Promise.all([refresh(), loadReaderPreferences()])
-      .then(([, preferences]) => {
+    const initializeBooks = async () => {
+      const loaded = await loadBooks();
+      await recoverTomatoUpdates(loaded);
+      setBooks(loaded);
+    };
+    Promise.all([initializeBooks(), loadReaderPreferences(), loadDownloaderUrl(), loadDownloaderMode()])
+      .then(([, preferences, serviceUrl, mode]) => {
+        configureDownloader(serviceUrl);
+        configureDownloaderMode(mode);
+        setDownloaderMode(mode);
+        setDownloaderUrl(serviceUrl);
+        setConnectedUrl(serviceUrl);
         setReaderDarkMode(preferences.darkMode);
         setFontSize(preferences.fontSize);
         setLineSpacing(preferences.lineSpacing);
@@ -82,6 +121,20 @@ export default function App() {
       .catch((e: unknown) => setError(message(e)))
       .finally(() => setLoading(false));
   }, [refresh]);
+  useEffect(() => {
+    if (!showRemote || (downloaderMode === 'service' && !connectedUrl)) return;
+    let active = true;
+    setLoadingSources(true);
+    setRemoteSources([]);
+    setSourceScope('');
+    getDownloadSources().then((sources) => {
+      if (!active) return;
+      setRemoteSources(sources);
+      setSourceScope(downloaderMode === 'native' ? 'web' : sources.length ? 'all' : '');
+    }).catch((e: unknown) => { if (active) setRemoteError(`书源加载失败：${message(e)}`); })
+      .finally(() => { if (active) setLoadingSources(false); });
+    return () => { active = false; };
+  }, [showRemote, connectedUrl, downloaderMode]);
   useEffect(() => {
     if (screen.kind !== 'reader') return;
     const timer = setTimeout(() => {
@@ -130,6 +183,121 @@ export default function App() {
     );
   };
 
+  const checkBookUpdates = async (book: Book) => {
+    if (book.format !== 'txt' || updatingBookId || deletingBookId) return;
+    updatePauseRequested.current = false;
+    setUpdatePausePending(false);
+    setUpdatingBookId(book.id);
+      setBookUpdateProgress('正在检查目录…');
+    try {
+      let officialBookId = book.officialBookId ?? '';
+      if (!officialBookId) {
+        const matches = await searchBooks(book.title);
+        const exactMatches = matches.filter((candidate) => normalizeBookTitle(candidate.title) === normalizeBookTitle(book.title));
+        const ids = [...new Set(exactMatches.map((candidate) => candidate.id))];
+        if (ids.length !== 1) {
+          throw new Error('无法在第三方书库中唯一确认这本书。旧版书籍没有保存来源信息，请重新从书库搜索并下载后再检查更新。');
+        }
+        officialBookId = ids[0];
+      }
+
+      const officialChapters = await getBookChapters(officialBookId);
+      if (!officialChapters.length) throw new Error('第三方书库没有返回章节目录，暂时无法检查更新');
+      const file = new File(book.uri);
+      if (!file.exists) throw new Error('本地 TXT 文件不存在');
+      const localBytes = await file.bytes();
+      if (!strFromU8(localBytes).trimStart().startsWith('=== TOMATO_BOOK_EXPORT_V1 ===')) {
+        throw new Error('此 TXT 不是番茄阅读器下载文件，无法安全追加章节。');
+      }
+      const localContent = importBookContent(localBytes, 'txt', `${book.title}.txt`);
+      let downloadedIds = await loadTomatoChapterIds(book.id);
+      if (downloadedIds.length === 0) {
+        const matched = matchDownloadedTomatoChapters(localContent.chapters, officialChapters);
+        if (!matched || matched.length !== localContent.chapters.length) {
+          throw new Error('无法安全地将本地章节与第三方目录对应，未修改文件。');
+        }
+        await saveTomatoBookSource(book.id, officialBookId, matched);
+        downloadedIds = matched.map((chapter) => chapter.id);
+      } else if (book.officialBookId !== officialBookId) {
+        await saveTomatoBookSource(book.id, officialBookId, []);
+      }
+
+      const newChapters = chaptersAfterSaved(officialChapters, downloadedIds);
+      if (!newChapters.length) {
+        Alert.alert('已是最新', '本书没有尚未下载的章节。');
+        return;
+      }
+
+      const controller = new AbortController();
+      const result = await appendTomatoChapters(
+        { ...book, officialBookId, chapterCount: localContent.chapters.length },
+        newChapters,
+        controller.signal,
+        setBookUpdateProgress,
+        () => updatePauseRequested.current,
+      );
+      await refresh();
+      if (result.paused) {
+        Alert.alert('更新已暂停', result.count
+          ? `已将 ${result.count} 个已完成章节追加到原 TXT 文件末尾。再次点击“更新”即可继续。`
+          : '本次更新已暂停，尚未写入新章节。再次点击“更新”即可继续。');
+      } else {
+        Alert.alert('更新完成', `已将 ${result.count} 个新章节追加到原 TXT 文件末尾。`);
+      }
+    } catch (e) {
+      Alert.alert('检查更新失败', message(e));
+    } finally {
+      updatePauseRequested.current = false;
+      setUpdatePausePending(false);
+      setUpdatingBookId('');
+      setBookUpdateProgress('');
+    }
+  };
+
+  const pauseBookUpdate = (bookId: string) => {
+    if (updatingBookId !== bookId || updatePauseRequested.current) return;
+    updatePauseRequested.current = true;
+    setUpdatePausePending(true);
+    setBookUpdateProgress('正在安全暂停…');
+  };
+
+  const connectDownloader = async () => {
+    if (connecting || remoteBusy || updatingBookId) return;
+    setConnecting(true);
+    setRemoteError('');
+    try {
+      const url = await checkDownloaderConnection(downloaderUrl);
+      await persistDownloaderUrl(url);
+      await persistDownloaderMode('service');
+      configureDownloader(url);
+      setDownloaderMode('service');
+      setConnectedUrl(url);
+      setDownloaderUrl(url);
+      setRemoteBooks([]);
+      setSelectedRemote(null);
+    } catch (error) {
+      setRemoteError(message(error));
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const switchDownloaderMode = async (mode: DownloaderMode) => {
+    if (remoteBusy || connecting || updatingBookId || mode === downloaderMode) return;
+    try {
+      await persistDownloaderMode(mode);
+      configureDownloaderMode(mode);
+      setDownloaderMode(mode);
+      setRemoteBooks([]);
+      setSelectedRemote(null);
+      setRemoteChapters([]);
+      setRemoteError('');
+      setSearchWarning('');
+      setRemoteSources([]);
+      setSourceScope('');
+    } catch (error) { setRemoteError(message(error)); }
+  };
+
   const importBook = async () => {
     setError('');
     try {
@@ -172,16 +340,34 @@ export default function App() {
   };
 
   const runSearch = async () => {
+    if (remoteBusy || connecting || loadingSources) return;
     const query = remoteQuery.trim();
     if (!query) { setRemoteError('先输入书名或作者'); return; }
+    Keyboard.dismiss();
     setRemoteBusy(true);
     setRemoteError('');
     setSelectedRemote(null);
+    setSearchWarning('');
     setRemoteChapters([]);
     setChapterRangeStart('1');
     setChapterRangeEnd('');
     try {
-      const found = await searchBooks(query);
+      const bookId = bookIdFromInput(query);
+      if (bookId) {
+        await openRemoteBook({ id: bookId, title: bookId, author: '', description: '', coverUrl: '' });
+        return;
+      }
+      if (/^https?:\/\//i.test(query)) {
+        if (downloaderMode === 'native' && sourceScope === 'web') {
+          setBrowserQuery(query); setShowWebBrowser(true);
+        } else await openRemoteBook(await resolveBookLink(query));
+        return;
+      }
+      if (downloaderMode === 'native' && sourceScope === 'web') {
+        setBrowserQuery(query); setShowWebBrowser(true);
+        return;
+      }
+      const found = await searchBooks(query, sourceScope || undefined, setSearchWarning);
       setRemoteBooks(found);
       if (found.length === 0) setRemoteError('没有找到相关书籍');
     } catch (e) { setRemoteError(`搜索失败：${message(e)}`); }
@@ -194,18 +380,34 @@ export default function App() {
     setRemoteChapters([]);
     setChapterRangeStart('1');
     setChapterRangeEnd('');
+    setWebPreview(''); setWebVerified(false);
     setSelectedRemote(book);
     try {
-      const found = await getBookChapters(book.id);
-      setRemoteChapters(found);
-      setChapterRangeEnd(String(found.length));
-      if (found.length === 0) setRemoteError('目录为空或接口结构已变化');
-    } catch (e) { setRemoteError(`目录加载失败：${message(e)}`); }
+      const catalog = await getBookCatalog(book.id);
+      setSelectedRemote({ ...book, title: catalog.title,
+        author: catalog.author || book.author,
+        sourceId: catalog.sourceId || book.sourceId, sourceName: catalog.sourceName || book.sourceName });
+      setRemoteChapters(catalog.chapters);
+      setChapterRangeEnd(String(catalog.chapters.length));
+      if (book.sourceId === 'web') {
+        const first = catalog.chapters[0];
+        const preview = await getReaderChapter(book.id, first.id, first.title);
+        setWebPreview(`首章试读成功 · ${preview.text.length} 字\n${preview.text.slice(0, 240)}`);
+        setWebVerified(true);
+      }
+    } catch (e) { setRemoteError(`${book.sourceId === 'web' ? '网页识别或试读失败' : '目录加载失败'}：${message(e)}`); }
     finally { setRemoteBusy(false); }
   };
 
+  const chooseWebResource = async (page: WebPageSnapshot, signal: AbortSignal) => {
+    const book = await inspectWebCatalog(page, signal);
+    setShowWebBrowser(false);
+    await openRemoteBook(book);
+  };
+
   const downloadRemoteBook = async () => {
-    if (!selectedRemote || remoteChapters.length === 0 || remoteBusy) return;
+    if (!selectedRemote || remoteChapters.length === 0 || remoteBusy
+      || (selectedRemote.sourceId === 'web' && !webVerified)) return;
     const rangeStart = Number(chapterRangeStart);
     const rangeEnd = Number(chapterRangeEnd);
     if (!Number.isInteger(rangeStart) || !Number.isInteger(rangeEnd)
@@ -221,6 +423,7 @@ export default function App() {
     try {
       const { book, chapters } = await downloadTomatoBook({
         title: selectedRemote.title,
+        officialBookId: selectedRemote.id,
         chapters: selectedChapters,
         firstChapterNumber: rangeStart,
         signal: controller.signal,
@@ -233,9 +436,9 @@ export default function App() {
     } catch (e) {
       const errorMessage = message(e);
       if (controller.signal.aborted || errorMessage === '下载已取消') {
-        setRemoteError('已取消下载；未完成的内容没有加入书架。');
+        setRemoteError('已取消下载；已完成章节保留在手机缓存中，选择原范围重试即可继续。');
       } else {
-        setRemoteError(`解码保存失败：${errorMessage}`);
+        setRemoteError(`下载保存失败：${errorMessage}。已完成章节会保留，重试可继续。`);
       }
     } finally {
       if (downloadController.current === controller) downloadController.current = null;
@@ -417,7 +620,7 @@ export default function App() {
             >
               <Text style={styles.actionGlyphSecondary}>⌕</Text>
               <Text style={styles.secondaryActionTitle}>发现书籍</Text>
-              <Text style={styles.actionHintSecondary}>搜索番茄书库</Text>
+              <Text style={styles.actionHintSecondary}>搜索多站点书库</Text>
             </Pressable>
           </View>
 
@@ -432,6 +635,7 @@ export default function App() {
             </View>
           </View>
           {error ? <Text style={styles.error}>{error}</Text> : null}
+          {bookUpdateProgress ? <Text style={styles.bookUpdateProgress}>{bookUpdateProgress}</Text> : null}
           {books.length === 0 ? (
             <View style={styles.emptyCard}>
               <View style={styles.emptyIcon}><Text style={styles.emptyIconText}>书</Text></View>
@@ -450,7 +654,7 @@ export default function App() {
               showsVerticalScrollIndicator={false}
               renderItem={({ item }) => (
                 <View style={styles.bookCard}>
-                  <Pressable style={({ pressed }) => [styles.bookCardMain, pressed && styles.pressed]} onPress={() => void openBook(item)}>
+                  <Pressable disabled={updatingBookId === item.id} style={({ pressed }) => [styles.bookCardMain, pressed && styles.pressed]} onPress={() => void openBook(item)}>
                     <View style={[styles.cover, item.format === 'txt' && styles.coverTxt]}>
                       <Text style={styles.coverEyebrow}>LOCAL</Text>
                       <Text style={styles.coverText}>{item.title.slice(0, 1)}</Text>
@@ -464,10 +668,25 @@ export default function App() {
                     </View>
                     <View style={styles.bookChevron}><Text style={styles.chevron}>›</Text></View>
                   </Pressable>
+                  {item.format === 'txt' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={updatingBookId === item.id ? `暂停《${item.title}》更新` : `检查《${item.title}》更新`}
+                      disabled={Boolean((updatingBookId && updatingBookId !== item.id) || deletingBookId === item.id || (updatingBookId === item.id && updatePausePending))}
+                      style={({ pressed }) => [styles.bookUpdateButton, updatingBookId === item.id && styles.bookPauseButton, pressed && styles.pressed]}
+                      onPress={() => updatingBookId === item.id ? pauseBookUpdate(item.id) : void checkBookUpdates(item)}
+                    >
+                      {updatingBookId === item.id
+                        ? updatePausePending
+                          ? <Text style={styles.bookPauseText}>暂停中</Text>
+                          : <Text style={styles.bookPauseText}>暂停</Text>
+                        : <Text style={styles.bookUpdateText}>更新</Text>}
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`删除《${item.title}》`}
-                    disabled={deletingBookId === item.id}
+                    disabled={deletingBookId === item.id || updatingBookId === item.id}
                     style={({ pressed }) => [styles.bookDeleteButton, pressed && styles.pressed]}
                     onPress={() => confirmDeleteBook(item)}
                   >
@@ -693,30 +912,87 @@ export default function App() {
             {selectedRemote ? (
               <Pressable disabled={remoteBusy} style={styles.remoteBackButton} onPress={() => { setSelectedRemote(null); setRemoteError(''); }}><Text style={styles.remoteBackText}>‹ 搜索</Text></Pressable>
             ) : <Pressable style={styles.remoteBackButton} onPress={() => setShowRemote(false)}><Text style={styles.remoteBackText}>关闭</Text></Pressable>}
-            <Text style={styles.remoteTitle} numberOfLines={1}>{selectedRemote?.title ?? '搜索番茄书籍'}</Text>
+            <Text style={styles.remoteTitle} numberOfLines={1}>{selectedRemote?.title ?? '搜索网络小说'}</Text>
             {selectedRemote ? <Pressable disabled={remoteBusy} style={styles.remoteBackButton} onPress={() => setShowRemote(false)}><Text style={styles.remoteBackText}>完成</Text></Pressable> : <View style={{ width: 48 }} />}
           </View>
           {!selectedRemote ? (
             <>
               <View style={styles.searchIntro}>
                 <Text style={styles.searchIntroTitle}>寻找下一本好书</Text>
-                <Text style={styles.searchIntroCaption}>输入书名或作者，浏览番茄书库</Text>
+                <Text style={styles.searchIntroCaption}>{downloaderMode === 'native'
+                  ? '网上搜索并自选网站，识别目录、试读正文后下载；也可选择固定书源'
+                  : '搜索书名或作者，也可粘贴番茄 ID 或支持站点的目录链接'}</Text>
               </View>
+              <View style={styles.serviceCard}>
+                <View style={styles.searchRow}>
+                  {([{ id: 'native', name: '手机独立运行' }, { id: 'service', name: '下载服务' }] as const).map((item) => (
+                    <Pressable key={item.id} disabled={connecting || remoteBusy || Boolean(updatingBookId)}
+                      accessibilityRole="button" accessibilityState={{ selected: downloaderMode === item.id }}
+                      onPress={() => void switchDownloaderMode(item.id)}
+                      style={[styles.sourceChip, downloaderMode === item.id && styles.sourceChipSelected]}>
+                      <Text style={[styles.sourceChipText, downloaderMode === item.id && styles.sourceChipTextSelected]}>{item.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {downloaderMode === 'service' ? <View style={styles.searchRow}>
+                  <TextInput
+                    accessibilityLabel="下载服务地址"
+                    value={downloaderUrl}
+                    onChangeText={setDownloaderUrl}
+                    placeholder="http://电脑局域网IP:5000"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    editable={!connecting && !remoteBusy && !updatingBookId}
+                    style={styles.searchInput}
+                  />
+                  <Pressable style={styles.searchButton} disabled={connecting || remoteBusy || Boolean(updatingBookId)} onPress={() => void connectDownloader()}>
+                    <Text style={styles.searchButtonText}>{connecting ? '连接中' : '连接'}</Text>
+                  </Pressable>
+                </View> : null}
+                <Text style={styles.searchIntroCaption}>{downloaderMode === 'native'
+                  ? '无需电脑。网上找书支持浏览器中选择资源；固定书源的可用性取决于网站和接口。'
+                  : connectedUrl ? `当前服务：${connectedUrl}` : '电脑启动下载服务后连接；Android 模拟器可填 http://10.0.2.2:5000'}</Text>
+                {remoteSources.length ? (
+                  <>
+                    <Text style={styles.searchIntroCaption}>支持 {remoteSources.length} 个书源；无法搜索的站点可粘贴目录链接</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                      {[...(downloaderMode === 'native' ? [{ id: 'web', name: '网上找书', searchable: true }] : []),
+                        { id: 'all', name: '聚合书源', searchable: true }, ...remoteSources.filter((source) => source.searchable)].map((source) => (
+                        <Pressable key={source.id} disabled={remoteBusy || connecting}
+                          accessibilityRole="button" accessibilityState={{ selected: sourceScope === source.id }}
+                          onPress={() => { setSourceScope(source.id); setRemoteBooks([]); setRemoteError(''); setSearchWarning(''); }}
+                          style={[styles.sourceChip, sourceScope === source.id && styles.sourceChipSelected]}>
+                          <Text style={[styles.sourceChipText, sourceScope === source.id && styles.sourceChipTextSelected]}>{source.name}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </>
+                ) : null}
+              </View>
+              {downloaderMode === 'native' ? <Pressable style={styles.webSearchButton}
+                disabled={remoteBusy || Boolean(updatingBookId)} onPress={() => { setBrowserQuery(remoteQuery); setShowWebBrowser(true); }}>
+                <Text style={styles.webSearchText}>打开网页搜索 · 自选资源并嗅探目录</Text>
+              </Pressable> : null}
               <View style={styles.searchRow}>
                 <TextInput
                   value={remoteQuery}
                   onChangeText={setRemoteQuery}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  accessibilityLabel="书名作者或目录链接"
                   onSubmitEditing={() => void runSearch()}
-                  placeholder="输入书名或作者"
+                  placeholder="书名、作者、小说 ID 或目录链接"
                   returnKeyType="search"
                   style={styles.searchInput}
                   placeholderTextColor="#b4a79a"
                 />
-                <Pressable style={({ pressed }) => [styles.searchButton, pressed && styles.pressed]} onPress={() => void runSearch()} disabled={remoteBusy}>
+                <Pressable style={({ pressed }) => [styles.searchButton, pressed && styles.pressed]} onPress={() => void runSearch()} disabled={remoteBusy || connecting || loadingSources || loading || (downloaderMode === 'service' && !connectedUrl)}>
                   <Text style={styles.searchButtonText}>搜索</Text>
                 </Pressable>
               </View>
               {remoteError ? <Text style={styles.error}>{remoteError}</Text> : null}
+              {searchWarning ? <Text style={styles.searchIntroCaption}>{searchWarning}</Text> : null}
               {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 24 }} /> : null}
               {remoteBooks.length > 0 && !remoteBusy ? (
                 <Text style={styles.resultCaption}>找到 {remoteBooks.length} 本书</Text>
@@ -740,6 +1016,7 @@ export default function App() {
                     <View style={styles.remoteBookInfo}>
                       <Text style={styles.bookTitle} numberOfLines={1}>{item.title}</Text>
                       <Text style={styles.remoteAuthor}>{item.author || '作者未知'}</Text>
+                      <Text style={styles.remoteAuthor}>{item.sourceName || '番茄（第三方 API）'}</Text>
                       {item.description ? <Text style={styles.remoteDescription} numberOfLines={2}>{item.description}</Text> : null}
                     </View>
                     <Text style={styles.remoteRowArrow}>›</Text>
@@ -753,14 +1030,29 @@ export default function App() {
                 <View style={styles.remoteCoverLarge}><Text style={styles.remoteCoverLargeText}>{selectedRemote.title.slice(0, 1)}</Text></View>
                 <View style={styles.remoteDetailInfo}>
                   <Text style={styles.remoteAuthor}>{selectedRemote.author || '作者未知'}</Text>
+                  <Text style={styles.remoteAuthor}>{selectedRemote.sourceName || '番茄（第三方 API）'}</Text>
+                  {selectedRemote.resourceUrl ? <Text style={styles.remoteAuthor} numberOfLines={2}>{selectedRemote.resourceUrl}</Text> : null}
                   <Text style={styles.remoteChapterCount}>{remoteChapters.length} 个章节</Text>
-                  <View style={styles.onlineBadge}><View style={styles.onlineDot} /><Text style={styles.onlineBadgeText}>可解码并保存到本地</Text></View>
+                  <View style={styles.onlineBadge}>
+                    <View style={[styles.onlineDot, selectedRemote.sourceId === 'web' && !webVerified && { backgroundColor: '#a99d90' }]} />
+                    <Text style={styles.onlineBadgeText}>{selectedRemote.sourceId === 'web'
+                      ? webVerified ? '首章可读 · 可下载' : remoteBusy ? '正在试读首章' : '试读失败 · 暂不可下载'
+                      : '下载后可离线阅读'}</Text>
+                  </View>
                 </View>
               </View>
               <View style={styles.onlineNoteCard}>
                 <Text style={styles.onlineNoteMark}>i</Text>
-                <Text style={styles.onlineNoteText}>选择全书或连续章节范围，App 会读取所选章节 HTML、解码正文并保存为 TXT。</Text>
+                <Text style={styles.onlineNoteText}>{selectedRemote.sourceId === 'web'
+                  ? '这是你选择的网页资源。请核对书名和已识别章节数；试读只验证首章，后续章节仍可能不可用。可返回网页选择其他网站。'
+                  : '选择全书或连续章节范围，获取正文并保存到手机 TXT。书架“更新”会将后续新章节写入同一文件。'}</Text>
               </View>
+              {selectedRemote.sourceId === 'web' ? <View style={styles.webPreview}>
+                <Text style={styles.searchIntroCaption} numberOfLines={5}>{webPreview || (remoteBusy ? '正在试读首章…' : '首章未通过试读，请选择其他资源。')}</Text>
+                <Pressable disabled={remoteBusy} onPress={() => { setBrowserQuery(selectedRemote.resourceUrl || remoteQuery); setShowWebBrowser(true); }}>
+                  <Text style={styles.webSearchText}>返回网页 · 更换来源</Text>
+                </Pressable>
+              </View> : null}
               <View style={styles.chapterRangeSection}>
                 <Text style={styles.chapterRangeLabel}>下载章节范围（首尾包含）</Text>
                 <View style={styles.chapterRangeRow}>
@@ -797,7 +1089,8 @@ export default function App() {
                   if (downloadController.current) downloadController.current.abort();
                   else void downloadRemoteBook();
                 }}
-                disabled={remoteChapters.length === 0 || ((remoteBusy || !chapterRangeValid) && !downloadController.current)}
+                disabled={remoteChapters.length === 0 || (selectedRemote.sourceId === 'web' && !webVerified)
+                  || ((remoteBusy || !chapterRangeValid) && !downloadController.current)}
               >
                 <Text style={styles.downloadBookButtonText}>
                   {downloadController.current
@@ -807,8 +1100,8 @@ export default function App() {
                       : !chapterRangeValid
                         ? '请输入有效的章节范围'
                         : parsedRangeStart === 1 && parsedRangeEnd === remoteChapters.length
-                          ? `解码并保存整本书 · ${chapterRangeCount} 章`
-                          : `解码并保存第 ${parsedRangeStart}–${parsedRangeEnd} 章 · ${chapterRangeCount} 章`}
+                          ? `${selectedRemote.sourceId === 'web' ? '下载已识别章节' : '下载整本书'} · ${chapterRangeCount} 章`
+                          : `下载第 ${parsedRangeStart}–${parsedRangeEnd} 章 · ${chapterRangeCount} 章`}
                 </Text>
               </Pressable>
               {downloadProgress ? <Text style={styles.downloadProgress}>{downloadProgress}</Text> : null}
@@ -831,6 +1124,8 @@ export default function App() {
           )}
         </View>
       </Modal>
+      <WebPageWorker />
+      <WebNovelBrowser visible={showWebBrowser} query={browserQuery} onClose={() => setShowWebBrowser(false)} onInspect={chooseWebResource} />
       {busy && screen.kind === 'reader' ? <View style={styles.busy}><ActivityIndicator color="#b64c3d" size="large" /></View> : null}
     </View>
   );
@@ -838,7 +1133,31 @@ export default function App() {
 
 function stripExtension(value: string) { return value.replace(/\.[^.]+$/, ''); }
 function message(error: unknown) { return error instanceof Error ? error.message : String(error); }
+function normalizeBookTitle(value: string) {
+  return value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}_]+/gu, '');
+}
+function matchDownloadedTomatoChapters(
+  localChapters: Chapter[],
+  officialChapters: RemoteChapter[],
+): Array<{ id: string; title: string; order: number }> | null {
+  const matched: Array<{ id: string; title: string; order: number }> = [];
+  let nextIndex = 0;
+  for (const localChapter of localChapters) {
+    const title = normalizeBookTitle(localChapter.title);
+    const index = officialChapters.findIndex((chapter, candidateIndex) =>
+      candidateIndex >= nextIndex && normalizeBookTitle(chapter.title) === title,
+    );
+    if (index < 0) return null;
+    matched.push({ id: officialChapters[index].id, title: officialChapters[index].title, order: index });
+    nextIndex = index + 1;
+  }
+  return matched;
+}
 const styles = StyleSheet.create({
+  webSearchButton: { marginHorizontal: 20, marginBottom: 12, padding: 14, backgroundColor: '#eee3d6', borderRadius: 12 },
+  webSearchText: { color: '#a04436', fontWeight: '600', fontSize: 14 },
+  webPreview: { marginHorizontal: 20, marginBottom: 10, padding: 10, backgroundColor: '#f5eee6', borderRadius: 10 },
+  serviceCard: { marginHorizontal: 20, marginBottom: 16, padding: 12, borderRadius: 14, backgroundColor: '#f5eee6' },
   root: { flex: 1, backgroundColor: '#f6f2ec' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f6f2ec' },
   pressed: { opacity: 0.78 },
@@ -866,6 +1185,7 @@ const styles = StyleSheet.create({
   offlineDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#718b63', marginRight: 6 },
   offlineText: { color: '#667c5b', fontSize: 11, fontWeight: '600' },
   error: { color: '#a22e28', backgroundColor: '#f9e7e2', padding: 12, borderRadius: 12, marginTop: 12, lineHeight: 20 },
+  bookUpdateProgress: { color: '#718b63', fontSize: 11, marginTop: 9 },
   emptyCard: { flex: 1, minHeight: 270, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fffdf9', borderRadius: 22, borderWidth: 1, borderColor: '#eee5da', marginTop: 18, marginBottom: 18, paddingHorizontal: 24 },
   emptyIcon: { width: 64, height: 64, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f2e3d2', marginBottom: 18 },
   emptyIconText: { color: '#a84536', fontSize: 27, fontWeight: '700' },
@@ -890,6 +1210,10 @@ const styles = StyleSheet.create({
   chevron: { color: '#ba9d87', fontSize: 27 },
   bookDeleteButton: { width: 38, height: 38, borderRadius: 13, backgroundColor: '#f8eeeb', alignItems: 'center', justifyContent: 'center', marginLeft: 4 },
   bookDeleteGlyph: { color: '#a84536', fontSize: 24, lineHeight: 27, fontWeight: '400', marginTop: -2 },
+  bookUpdateButton: { minWidth: 45, height: 36, paddingHorizontal: 8, borderRadius: 12, backgroundColor: '#edf1e9', alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
+  bookUpdateText: { color: '#718b63', fontSize: 11, fontWeight: '700' },
+  bookPauseButton: { minWidth: 48, backgroundColor: '#f8ece4' },
+  bookPauseText: { color: '#a85b42', fontSize: 10, fontWeight: '700' },
   footer: { textAlign: 'center', color: '#b1a69a', fontSize: 10, paddingTop: 7, paddingBottom: 12 },
   reader: { flex: 1, paddingTop: 25, backgroundColor: '#f8f5ef' },
   readerDark: { backgroundColor: '#171614' },
@@ -998,6 +1322,10 @@ const styles = StyleSheet.create({
   searchIntro: { paddingHorizontal: 19, paddingTop: 22 },
   searchIntroTitle: { color: '#3d3028', fontSize: 22, fontWeight: '800' },
   searchIntroCaption: { color: '#a09183', fontSize: 12, marginTop: 5 },
+  sourceChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: '#f3ece4', marginRight: 8 },
+  sourceChipSelected: { backgroundColor: '#b64c3d' },
+  sourceChipText: { color: '#806b59', fontSize: 12 },
+  sourceChipTextSelected: { color: '#fff' },
   searchRow: { flexDirection: 'row', marginHorizontal: 17, marginTop: 17, gap: 9 },
   searchInput: { flex: 1, backgroundColor: '#fffdf9', borderWidth: 1, borderColor: '#e8ded2', borderRadius: 13, paddingHorizontal: 14, color: '#3e3028', minHeight: 48, fontSize: 13 },
   searchButton: { justifyContent: 'center', alignItems: 'center', backgroundColor: '#ae4537', borderRadius: 13, paddingHorizontal: 19, minWidth: 67 },
