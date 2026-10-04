@@ -1,0 +1,187 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+const ts = require('typescript');
+const fflate = require('fflate');
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+function crc32(bytes) {
+  let value = 0xffffffff;
+  for (const byte of bytes) value = crcTable[(value ^ byte) & 0xff] ^ (value >>> 8);
+  return (value ^ 0xffffffff) >>> 0;
+}
+
+function zip(entries, overrides = {}) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, 'utf8');
+    const content = Buffer.from(entry.content, 'utf8');
+    const method = entry.method ?? 8;
+    const compressed = method === 0 ? content : Buffer.from(fflate.deflateSync(content));
+    const crc = (crc32(content) ^ (entry.badCrc ? 0x01010101 : 0)) >>> 0;
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x800, 6);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(content.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    name.copy(local, 30);
+    localParts.push(local, compressed);
+
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x800, 8);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(entry.declaredSize ?? content.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    name.copy(central, 46);
+    centralParts.push(central);
+    offset += local.length + compressed.length;
+  }
+  const centralDirectory = Buffer.concat(centralParts);
+  const localRecords = Buffer.concat(localParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDirectory.length, 12);
+  eocd.writeUInt32LE(localRecords.length, 16);
+  return Buffer.concat([localRecords, centralDirectory, eocd]);
+}
+
+const container = '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>';
+const opf = '<?xml version="1.0"?><package><metadata><title>测试 EPUB</title></metadata><manifest>'
+  + '<item id="first" href="chapter1.xhtml" media-type="application/xhtml+xml"/>'
+  + '<item id="second" href="chapter2.xhtml" media-type="application/xhtml+xml"/>'
+  + '</manifest><spine><itemref idref="second"/><itemref idref="first"/></spine></package>';
+const chapterOne = '<html><head><title>第一章</title></head><body><h1>第一章</h1><p>第一段正文</p></body></html>';
+const chapterTwo = '<html><body><h1>第二章</h1><p>第二段正文</p></body></html>';
+
+function epub(entries = []) {
+  return zip([
+    { name: 'META-INF/container.xml', content: container, method: 0 },
+    { name: 'OPS/book.opf', content: opf, method: 8 },
+    { name: 'OPS/chapter1.xhtml', content: chapterOne, method: 8 },
+    { name: 'OPS/chapter2.xhtml', content: chapterTwo, method: 0 },
+    ...entries,
+  ]);
+}
+
+function loadEpub(onInflate = () => {}) {
+  const sourcePath = path.join(__dirname, '../src/epub.ts');
+  const code = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const result = { exports: {} };
+  const handle = {
+    offset: 0,
+    readBytes(length) {
+      const bytes = data.subarray(this.offset, this.offset + length);
+      this.offset += bytes.length;
+      return Uint8Array.from(bytes);
+    },
+    close() {},
+  };
+  let data = Buffer.alloc(0);
+  const FileMode = { ReadOnly: 'r' };
+  vm.runInNewContext(code, {
+    exports: result.exports,
+    module: result,
+    require(id) {
+      if (id === 'fflate') return { ...fflate, Inflate: class extends fflate.Inflate {
+        constructor(...args) { onInflate(); super(...args); }
+      } };
+      if (id === 'expo-file-system') return { FileMode };
+      return require(id);
+    },
+    setTimeout,
+    Error,
+    BigInt,
+    Uint8Array,
+    Uint32Array,
+    DataView,
+  });
+  return {
+    api: result.exports,
+    withBytes(bytes, callback) {
+      data = Buffer.from(bytes);
+      const file = { size: data.length, open: () => handle };
+      return callback(file);
+    },
+  };
+}
+
+test('indexed EPUB follows spine order and reads stored and deflated chapters on demand', async () => {
+  const harness = loadEpub();
+  const bytes = epub();
+  const index = await harness.withBytes(bytes, (file) => harness.api.buildEpubReaderIndex(file, 'fallback.epub'));
+  assert.equal(index.title, '测试 EPUB');
+  assert.deepEqual(Array.from(index.chapters, ({ title, path: archivePath }) => [title, archivePath]), [
+    ['第二章', 'OPS/chapter2.xhtml'],
+    ['第一章', 'OPS/chapter1.xhtml'],
+  ]);
+  const chapter = harness.withBytes(bytes, (file) => harness.api.readEpubReaderChapter(file, index.chapters[0], 0));
+  assert.equal(chapter.title, '第二章');
+  assert.equal(chapter.text, '第二段正文');
+});
+
+test('indexed EPUB rejects a chapter with a bad CRC', async () => {
+  const harness = loadEpub();
+  // Point the second spine item at the deliberately corrupted entry.
+  const alteredOpf = opf.replace('href="chapter1.xhtml"', 'href="bad.xhtml"');
+  const badPackage = zip([
+    { name: 'META-INF/container.xml', content: container, method: 0 },
+    { name: 'OPS/book.opf', content: alteredOpf, method: 8 },
+    { name: 'OPS/chapter2.xhtml', content: chapterTwo, method: 0 },
+    { name: 'OPS/bad.xhtml', content: chapterOne, method: 8, badCrc: true },
+  ]);
+  await assert.rejects(harness.withBytes(badPackage,
+    (file) => harness.api.buildEpubReaderIndex(file, 'fallback.epub')), /校验失败/);
+});
+
+test('oversized declared expanded chapter is rejected before inflate is called', async () => {
+  let inflateCalls = 0;
+  const harness = loadEpub(() => { inflateCalls += 1; });
+  const bytes = epub([{ name: 'OPS/huge.xhtml', content: chapterOne, method: 8, declaredSize: 0x7fffffff }]);
+  const alteredOpf = opf.replace('href="chapter1.xhtml"', 'href="huge.xhtml"');
+  const oversized = zip([
+    { name: 'META-INF/container.xml', content: container, method: 0 },
+    { name: 'OPS/book.opf', content: alteredOpf, method: 8 },
+    { name: 'OPS/chapter2.xhtml', content: chapterTwo, method: 0 },
+    { name: 'OPS/huge.xhtml', content: chapterOne, method: 8, declaredSize: 0x7fffffff },
+  ]);
+  await assert.rejects(harness.withBytes(oversized,
+    (file) => harness.api.buildEpubReaderIndex(file, 'fallback.epub')), /范围|过大|限制|支持/);
+  assert.equal(inflateCalls, 1, 'only the small OPF entry may be inflated');
+});
+
+test('deflate output larger than the declared chapter size is stopped during bounded inflation', async () => {
+  const harness = loadEpub();
+  const oversizedBody = '<html><body>' + '正文'.repeat(100000) + '</body></html>';
+  const alteredOpf = opf.replace('href="chapter1.xhtml"', 'href="huge.xhtml"');
+  const bytes = zip([
+    { name: 'META-INF/container.xml', content: container, method: 0 },
+    { name: 'OPS/book.opf', content: alteredOpf, method: 8 },
+    { name: 'OPS/chapter2.xhtml', content: chapterTwo, method: 0 },
+    { name: 'OPS/huge.xhtml', content: oversizedBody, method: 8, declaredSize: 1024 },
+  ]);
+  await assert.rejects(harness.withBytes(bytes,
+    (file) => harness.api.buildEpubReaderIndex(file, 'fallback.epub')), /超出声明大小|校验失败/);
+});

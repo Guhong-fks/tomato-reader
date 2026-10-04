@@ -167,7 +167,7 @@ test('webBookCatalog uses validated native HTML directly without requesting a We
   const { api } = sourceApi(async () => { webViewCalls++; throw new Error('unexpected WebView read'); }, undefined,
     async (url, signal, timeoutMs) => {
       nativeCalls++;
-      assert.equal(url, baseUrl);
+      assert.ok([baseUrl, 'https://www.biquge5.com/1_1346/index_2.html'].includes(url));
       assert.equal(signal, undefined);
       assert.equal(timeoutMs, 8000);
       return catalogHtml;
@@ -175,15 +175,21 @@ test('webBookCatalog uses validated native HTML directly without requesting a We
   const book = api.webBookFromUrl(baseUrl);
   const catalog = await api.webBookCatalog(book.id);
   assert.equal(catalog.chapters.length, 100);
-  assert.equal(nativeCalls, 1);
+  assert.equal(nativeCalls, 2);
   assert.equal(webViewCalls, 0);
+  const chapterId = catalog.chapters[0].id;
+  // Both directory and chapter HTML may be read without launching a WebView.
+  const direct = sourceApi(async () => { throw new Error('unexpected WebView read'); }, undefined,
+    async (url) => url === chapterUrl ? chapterHtml(firstCatalogTitle) : catalogHtml);
+  const chapter = await direct.api.webReaderChapter(book.id, chapterId, firstCatalogTitle);
+  assert.ok(chapter.text.includes(longText));
 });
 
 test('invalid static chapter HTML falls back to rendered WebView DOM and validates it', async () => {
   let webViewCalls = 0;
   const { api } = sourceApi(async (url) => {
-    webViewCalls++;
-    return { url, html: chapterHtml(firstCatalogTitle) };
+    if (url === chapterUrl) webViewCalls++;
+    return { url, html: url === chapterUrl ? chapterHtml(firstCatalogTitle) : catalogHtml };
   }, undefined, async () => '<html><body><h1>正在加载</h1><div id="content">脚本壳</div></body></html>');
   const book = await api.inspectWebCatalog({ url: baseUrl, html: catalogHtml });
   const chapterId = (await api.webBookCatalog(book.id)).chapters[0].id;
@@ -198,7 +204,8 @@ test('cancelled native reads do not fall back to WebView', async () => {
   const { api } = sourceApi(async () => {
     webViewCalls++;
     return { url: chapterUrl, html: chapterHtml(firstCatalogTitle) };
-  }, undefined, async () => {
+  }, undefined, async (url) => {
+    if (url !== chapterUrl) return catalogHtml;
     controller.abort();
     throw new Error('下载已取消');
   });

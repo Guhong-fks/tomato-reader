@@ -8,8 +8,8 @@ const { fetch: xhrFetch } = require('whatwg-fetch') as { fetch: typeof fetch };
 const urls = [
   'https://www.tianyabooks.com/cn/laoshe22/',
   'https://www.biquge5.com/1_1346/',
-  'http://101.35.133.34:5000/api/detail?book_id=7143038691944959011',
-  'https://fanqienovel.com/page/7143038691944959011',
+  'https://www.fsshu.com/biquge/1_1346/',
+  'https://www.xbiquge345.com/book/9655/',
 ];
 
 export default function NetworkProbe() {

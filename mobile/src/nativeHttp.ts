@@ -11,8 +11,18 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+type PublicRequestOptions = {
+  method?: 'GET' | 'POST';
+  body?: string;
+  headers?: Record<string, string>;
+  credentials?: 'omit' | 'include';
+  /** One declared verification navigation may return to its exact query-free path. */
+  verificationReturnUrl?: string;
+};
+
 /** Public-source requests only: no service credentials, no arbitrary redirects. */
-export async function nativeRequestText(url: string, signal?: AbortSignal, timeoutMs = 25000): Promise<string> {
+export async function nativeRequestText(url: string, signal?: AbortSignal, timeoutMs = 25000,
+  options: PublicRequestOptions = {}): Promise<string> {
   if (signal?.aborted) throw new Error('下载已取消');
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -27,9 +37,11 @@ export async function nativeRequestText(url: string, signal?: AbortSignal, timeo
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (controller.signal.aborted) throw new Error('请求已取消');
       try {
-        response = await fetch(url, { signal: controller.signal, credentials: 'omit', headers: {
+        response = await fetch(url, { signal: controller.signal, credentials: options.credentials ?? 'omit',
+          method: options.method ?? 'GET', body: options.body, headers: {
           Accept: 'text/html,application/json',
           'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+          ...options.headers,
         } });
       } catch (error) {
         if (controller.signal.aborted || attempt === 2) throw error;
@@ -44,7 +56,16 @@ export async function nativeRequestText(url: string, signal?: AbortSignal, timeo
     }
     if (!response) throw new Error('书源没有返回响应');
     if (!response.ok) throw new Error(`书源返回 HTTP ${response.status}`);
-    if (response.url && new URL(response.url).href !== url) throw new Error('书源跳转到其他页面，已停止读取');
+    if (response.url && new URL(response.url).href !== url) {
+      const destination = new URL(response.url);
+      const requested = new URL(url);
+      const expected = options.verificationReturnUrl ? new URL(options.verificationReturnUrl) : undefined;
+      const verificationReturn = requested.searchParams.has('challenge') && expected
+        && expected.origin === requested.origin && expected.pathname === requested.pathname
+        && !expected.search && !expected.hash && !expected.username && !expected.password
+        && destination.href === expected.href;
+      if (!verificationReturn) throw new Error(`书源跳转到其他页面，已停止读取（${destination.origin}${destination.pathname}）`);
+    }
     const declaredLength = Number(response.headers.get('content-length'));
     if (Number.isFinite(declaredLength) && declaredLength > 4 * 1024 * 1024) throw new Error('网页过大，已停止读取');
     const bytes = new Uint8Array(await response.arrayBuffer());

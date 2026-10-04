@@ -127,17 +127,17 @@ export async function cachedReaderChapter(
   if (fetched && typeof fetched === 'object' && validText(fetched.text)) {
     const fetchedTitle: unknown = fetched.title;
     if (typeof fetchedTitle === 'string' && fetchedTitle.trim() && hasUnsupportedCharacters(fetchedTitle)) {
-      throw new Error('下载服务返回的章节标题包含无效字符');
+      throw new Error('来源返回的章节标题包含无效字符');
     }
     if (fetchedTitle !== undefined && typeof fetchedTitle !== 'string') {
-      throw new Error('下载服务返回的章节标题无效');
+      throw new Error('来源返回的章节标题无效');
     }
     if (typeof fetchedTitle === 'string' && fetchedTitle.trim()) {
-      if (!validTitle(fetchedTitle)) throw new Error('下载服务返回的章节标题无效');
+      if (!validTitle(fetchedTitle)) throw new Error('来源返回的章节标题无效');
       chapter = { title: fetchedTitle, text: fetched.text };
     } else if (validTitle(fallbackTitle)) chapter = { title: fallbackTitle, text: fetched.text };
   }
-  if (!chapter) throw new Error('下载服务返回的章节正文为空或包含无效字符');
+  if (!chapter) throw new Error('来源返回的章节正文为空或包含无效字符');
 
   const record: CacheRecord = { version: 1, bookId, chapterId, parserRevision, title: chapter.title, text: chapter.text };
   const target = found.file!;

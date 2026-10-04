@@ -4,7 +4,7 @@ const MAX_URL_LENGTH = 1536;
 const PRIVATE_USE = /\uFFFD|[\uE000-\uF8FF]|[\u{F0000}-\u{FFFFD}]|[\u{100000}-\u{10FFFD}]/u;
 const CHAPTER_TITLE = /(?:第\s*[\d零〇一二三四五六七八九十百千万两廿卅\d]+\s*(?:章|节|回|卷|篇|部|集))|^(?:序章|序言|楔子|引子|前言|后记|番外(?:篇)?)(?:\s|$)/;
 const DROP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'head', 'nav', 'header', 'footer', 'aside', 'form', 'button', 'iframe']);
-const SKIP_WORDS = /(?:^|[\s_-])(ad|ads|advert|advertisement|recommend|recommended|related|latest|newest|recent|footer|navbar|navigation|sidebar|search|result|hot|share|comment|login|register)(?:$|[\s_-])/i;
+const SKIP_WORDS = /(?:^|[\s_-])(?:ad|ads|adbox|adsbygoogle|advert|advertising|advertisement|banner|promo|promotion|sponsor|sponsored|recommend|recommended|related|latest|newest|recent|footer|navbar|navigation|sidebar|search|result|hot|share|comment|login|register)(?:$|[\s_-])|(?:广告|推广|赞助|推荐内容)/i;
 const BODY_SKIP_WORDS = /(?:^|[\s_-])(catalog|chapterlist|chapter-list|book_list2|listmain|pagination)(?:$|[\s_-])/i;
 
 export type WebChapterRef = { url: string; title: string };
@@ -56,7 +56,7 @@ function clean(value: string): string {
 }
 
 function nodeLabel(node: HtmlNode): string {
-  return `${node.attrs.id ?? ''} ${node.attrs.class ?? ''} ${node.attrs.role ?? ''}`;
+  return `${node.attrs.id ?? ''} ${node.attrs.class ?? ''} ${node.attrs.role ?? ''} ${node.attrs['aria-label'] ?? ''} ${node.attrs.title ?? ''}`;
 }
 
 function forbiddenAncestor(node: HtmlNode): boolean {

@@ -154,7 +154,7 @@ export async function webReaderChapter(bookId: string, chapterId: string, title:
     if (signal?.aborted) throw new Error('下载已取消');
     if (seen.has(next) || seen.size >= 50) throw new Error('正文分页重复或超过 50 页，已停止保存');
     seen.add(next);
-    const { parsed: chapter } = await loadParsedPage(next,
+    const { parsed: chapter }: ParsedPage<ReturnType<typeof parseWebChapter>> = await loadParsedPage(next,
       (html, pageUrl) => parseWebChapter(html, pageUrl, catalogChapter.title || title), signal);
     if (!webChapterTitleMatches(catalogChapter.title, chapter.title)) {
       throw new Error('正文章节与目录不一致，已停止保存');

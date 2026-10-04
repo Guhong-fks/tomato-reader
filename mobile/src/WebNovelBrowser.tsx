@@ -121,7 +121,7 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
     capture.current = null; setInspecting(false); onClose();
   };
   const inspect = () => {
-    if (loading || inspecting) return;
+    if (inspecting) return;
     setError(''); setInspecting(true);
     inspectionController.current = new AbortController();
     const id = requestId();
@@ -145,7 +145,7 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
           editable={!inspecting} style={styles.address} onSubmitEditing={() => open(address)} returnKeyType="go" />
         <Pressable disabled={inspecting} onPress={() => open(address)} style={styles.button}><Text>前往</Text></Pressable>
       </View>
-      <Text style={styles.caption}>在搜索结果中选择网站，打开完整小说目录，再点“识别当前目录”。可读取网页显示的文字内容。</Text>
+      <Text style={styles.caption}>打开小说目录后识别；阅读模式会提取正文，减少广告和页面导航干扰。</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {(loading || inspecting) ? <ActivityIndicator color="#b64c3d" /> : null}
       <View style={styles.page} pointerEvents={inspecting ? 'none' : 'auto'}>
@@ -174,9 +174,9 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
             finally { if (inspectionController.current === controller && !capture.current) setInspecting(false); }
           }} />
       </View>
-      <Pressable accessibilityLabel="识别当前目录" disabled={loading || inspecting} onPress={inspect}
-        style={[styles.inspect, (loading || inspecting) && { opacity: 0.5 }]}>
-        <Text style={styles.inspectText}>{inspecting ? '正在识别目录…' : '识别当前目录 · 试读后下载'}</Text>
+      <Pressable accessibilityLabel="识别当前目录" disabled={inspecting} onPress={inspect}
+        style={[styles.inspect, inspecting && { opacity: 0.5 }]}>
+        <Text style={styles.inspectText}>{inspecting ? '正在识别目录…' : '识别目录 · 在线阅读或下载'}</Text>
       </Pressable>
     </View>
   </Modal>;

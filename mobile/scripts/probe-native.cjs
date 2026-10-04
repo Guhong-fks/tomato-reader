@@ -17,15 +17,23 @@ function load(name) {
 (async () => {
   const api = load('nativeSources');
   const site = process.argv[2] || 'biquge5';
+  const sampleUrls = {
+    fsshu: 'https://www.fsshu.com/biquge/1_1346/',
+    biquge345: 'https://www.xbiquge345.com/book/9655/',
+    biquge5: 'https://www.biquge5.com/1_1346/',
+    ixdzs8: 'https://ixdzs8.com/read/1241/',
+    aaatxt: 'http://www.aaatxt.com/shu/5197.html',
+  };
   let id;
-  if (site === 'biquge5') id = api.nativeResolveBook('https://www.biquge5.com/1_1346/').id;
+  if (sampleUrls[site]) id = api.nativeResolveBook(sampleUrls[site]).id;
   else {
-    const books = await api.nativeSearchBooks(site === 'tomato' ? '三国演义' : '正红旗下', site);
+    const books = await api.nativeSearchBooks('正红旗下', site);
     if (!books.length) throw Error('Live search did not find the expected book');
     id = books[0].id;
   }
   const catalog = await api.nativeBookCatalog(id);
-  const chapter = catalog.chapters[site === 'tomato' ? 1 : 0];
+  const chapter = catalog.chapters.find(item => item.accessible !== false);
+  if (!chapter) throw Error('Live catalog has no accessible chapter');
   const body = await api.nativeReaderChapter(id, chapter.id, chapter.title);
   console.log(JSON.stringify({ mode: 'native', site, id, title: catalog.title,
     chapters: catalog.chapters.length, chapter: body.title,

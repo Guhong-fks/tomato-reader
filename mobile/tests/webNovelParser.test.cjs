@@ -120,7 +120,9 @@ test('chapter uses only the explicit reader container, preserves paragraphs, and
   const longBody = '正文内容完整。'.repeat(20);
   const html = `<html><head><title>页面</title><script>广告伪正文</script></head><body>
     <h1>第一章 章节名（1/2）</h1><nav><p>导航不进正文</p></nav>
-    <div id="content"><head><title>嵌套头部污染</title></head><p>${longBody}</p><p>第二段<br>换行</p><div class="ad-slot">广告文本</div></div>
+    <div id="content"><head><title>嵌套头部污染</title></head><p>${longBody}</p><p>第二段<br>换行</p>
+      <div class="ad-slot">广告文本</div><div class="sponsor-banner">赞助商干扰</div>
+      <div aria-label="广告推广">广告位干扰</div></div>
     <div id="recommend"><p>${longBody}</p></div>
     <a id="nextpage" href="catalog.html">目录</a>
     <a id="next" href="1304104_2.html">下一页</a>
@@ -130,6 +132,8 @@ test('chapter uses only the explicit reader container, preserves paragraphs, and
   assert.ok(chapter.text.startsWith(`${longBody}\n\n第二段\n换行`));
   assert.ok(!chapter.text.includes('导航不进正文'));
   assert.ok(!chapter.text.includes('广告文本'));
+  assert.ok(!chapter.text.includes('赞助商干扰'));
+  assert.ok(!chapter.text.includes('广告位干扰'));
   assert.ok(!chapter.text.includes('广告伪正文'));
   assert.ok(!chapter.text.includes('嵌套头部污染'));
   assert.ok(!chapter.text.includes('下一页'));

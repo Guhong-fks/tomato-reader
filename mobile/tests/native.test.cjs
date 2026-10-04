@@ -40,6 +40,9 @@ test('phone decodes GBK bytes without Node Buffer or TextDecoder; invalid bytes 
   assert.throws(() => decodeWebText(Uint8Array.of(0x81), 'charset=gbk'), /无效/);
   assert.throws(() => decodeWebText(Uint8Array.of(0x81, 0x30), 'charset=gb18030'), /无效/);
   assert.throws(() => decodeWebText(Uint8Array.of(0xff), 'charset=utf-8'), /编码异常/);
+  // Captured 3A /yuedu/5197_1.html article boundary: GBK lead byte immediately before </article>.
+  const damagedArticle = Buffer.from('c8c1cbb6add7bfbbd8d5afa1a3d7bfcecac8fdc8cbcfd6be3c2f61727469636c653e', 'hex');
+  assert.throws(() => decodeWebText(damagedArticle, 'text/html; charset=gbk'), /未知 GBK|无效/);
 });
 
 test('phone IDs match Python base64url and reject noncanonical or unsafe IDs', () => {
@@ -85,9 +88,8 @@ test('standalone search → GBK catalog → download → append uses only public
     const bytes = encodeGbk(html, load('gbkTable').GBK_TABLE);
     return { ok: true, url, headers: { get: () => 'text/html' }, arrayBuffer: async () => bytes.buffer };
   } });
-  const api = load('tomatoApi'), client = load('downloaderClient');
-  assert.equal(client.isStandaloneDownloader(), true);
-  assert.deepEqual(Array.from(await api.getDownloadSources(), (source) => source.id), ['tomato', 'biquge5', 'tianyabooks']);
+  const api = load('tomatoApi');
+  assert.deepEqual(Array.from(await api.getDownloadSources(), (source) => source.id), ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt']);
   assert.equal(fetched.length, 0);
   const books = await api.searchBooks('正红旗下', 'tianyabooks');
   assert.equal(books[0].author, '老舍');
@@ -117,31 +119,34 @@ test('standalone search → GBK catalog → download → append uses only public
   await assert.rejects(api.getReaderChapter(book.officialBookId, foreign, '错章'), /不属于/);
   const controller = new AbortController(); controller.abort();
   await assert.rejects(api.getReaderChapter(book.officialBookId, catalog.chapters[0].id, '章', controller.signal), /取消/);
-  await assert.rejects(api.getBookCatalog(load('sourceIdentity').sourceRef('alpha', '123')), /下载服务模式/);
+  await assert.rejects(api.getBookCatalog(load('sourceIdentity').sourceRef('alpha', '123')), /尚未支持手机获取/);
   assert.equal(fetched.length, fetchedBefore);
-  client.configureDownloader('http://host:5000');
-  assert.equal(client.isStandaloneDownloader(), false);
-  client.configureDownloaderMode('native');
-  assert.equal(client.isStandaloneDownloader(), true);
 });
 
-test('new installations default native; legacy service settings and mode survive reload without book migration', async () => {
-  let url = '', mode;
-  const sql = [];
+test('legacy downloader settings are not read or deleted and existing books remain untouched', async () => {
+  const sql = [], reads = [];
+  const legacyBook = { id: 'saved-book', title: '书架旧书', uri: 'file:///old.txt' };
   const db = {
-    execAsync: async () => {},
-    getAllAsync: async () => [{ name: 'officialBookId' }, { name: 'pageTurnMode' }],
-    getFirstAsync: async (query) => query.includes('app_settings') ? (mode ? { value: mode } : null) : { serviceUrl: url },
-    runAsync: async (query, ...args) => { sql.push(query); if (query.includes('app_settings')) mode = args[1]; },
+    execAsync: async (query) => { sql.push(query); },
+    getFirstAsync: async (query) => { reads.push(query); return null; },
+    runAsync: async (query) => { sql.push(query); },
+    getAllAsync: async (query) => {
+      reads.push(query);
+      if (query.includes('table_info(books)')) return [{ name: 'officialBookId' }, { name: 'sourceTitle' }];
+      if (query.includes('table_info(reader_preferences)')) return [{ name: 'pageTurnMode' }];
+      if (query.includes('table_info(reading_progress)')) return [{ name: 'textOffset' }];
+      return query.includes('FROM books') ? [legacyBook] : [];
+    },
   };
   const repo = modules({ 'expo-sqlite': { openDatabaseAsync: async () => db } })('libraryRepository');
-  assert.equal(await repo.loadDownloaderMode(), 'native');
-  url = 'http://host:5000';
-  assert.equal(await repo.loadDownloaderMode(), 'service');
-  await repo.persistDownloaderMode('native');
-  assert.equal(await repo.loadDownloaderMode(), 'native');
-  assert.equal(url, 'http://host:5000');
-  assert.ok(sql.every((query) => !query.includes('books')));
+  assert.equal(repo.loadDownloaderUrl, undefined);
+  assert.equal(repo.persistDownloaderUrl, undefined);
+  assert.equal(repo.loadDownloaderMode, undefined);
+  assert.equal(repo.persistDownloaderMode, undefined);
+  assert.deepEqual(await repo.loadBooks(), [legacyBook]);
+  assert.equal(reads.some((query) => /FROM\s+(?:app_settings|downloader_settings)/i.test(query)), false);
+  assert.equal(sql.some((query) => /^\s*(?:DELETE|DROP)\s+(?:FROM\s+)?(?:books|downloader_settings|app_settings)/i.test(query)), false);
+  assert.ok(sql.some((query) => query.includes('CREATE TABLE IF NOT EXISTS downloader_settings')));
 });
 
 test('same-site redirects to another book cannot enter a native catalog', async () => {
@@ -155,4 +160,46 @@ test('persistent RN connection failures retry finitely and surface a phone-netwo
   const api = modules({}, { fetch: async () => { calls += 1; throw new Error('fetch failed: java.net.SocketException: Connection reset'); } })('tomatoApi');
   await assert.rejects(api.getBookCatalog('tianyabooks~Y24tbGFvc2hlMjI'), /检查手机网络/);
   assert.equal(calls, 3);
+});
+
+test('public request defaults omit cookies and source POST options preserve body, headers and cancel', async () => {
+  const calls = [];
+  const http = modules({}, { fetch: async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, url, headers: { get: () => 'text/html; charset=utf-8' },
+      arrayBuffer: async () => Buffer.from('有效响应') };
+  } })('nativeHttp');
+  assert.equal(await http.nativeRequestText('https://default.test/books'), '有效响应');
+  assert.equal(calls[0].options.credentials, 'omit');
+  assert.equal(calls[0].options.method, 'GET');
+  const controller = new AbortController();
+  await http.nativeRequestText('https://source.test/catalog', controller.signal, 18000, {
+    method: 'POST', body: 'bid=1241', credentials: 'include',
+    headers: { Referer: 'https://source.test/read/1241/', 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  assert.equal(calls[1].options.body, 'bid=1241');
+  assert.equal(calls[1].options.method, 'POST');
+  assert.equal(calls[1].options.credentials, 'include');
+  assert.equal(calls[1].options.headers.Referer, 'https://source.test/read/1241/');
+  assert.match(calls[1].options.headers['User-Agent'], /Android/);
+  controller.abort();
+  await assert.rejects(http.nativeRequestText('https://source.test/catalog', controller.signal), /取消/);
+  assert.equal(calls.length, 2);
+});
+
+test('only a declared verification request can return to its exact same-origin chapter path', async () => {
+  const requested = 'https://source.test/read/1241/p1.html?challenge=abc';
+  const expected = 'https://source.test/read/1241/p1.html';
+  const http = (destination) => modules({}, { fetch: async () => ({ ok: true, url: destination,
+    headers: { get: () => 'text/html; charset=utf-8' }, arrayBuffer: async () => Buffer.from('有效正文') }) })('nativeHttp');
+  assert.equal(await http(expected).nativeRequestText(requested, undefined, 18000,
+    { verificationReturnUrl: expected }), '有效正文');
+  await assert.rejects(http(expected).nativeRequestText(requested), /跳转/);
+  for (const destination of ['https://source.test/read/2/p1.html', 'https://other.test/read/1241/p1.html',
+    'https://source.test/read/1241/p1.html?next=2']) {
+    await assert.rejects(http(destination).nativeRequestText(requested, undefined, 18000,
+      { verificationReturnUrl: expected }), /跳转/);
+  }
+  await assert.rejects(http(expected).nativeRequestText('https://source.test/read/1241/p2.html', undefined,
+    18000, { verificationReturnUrl: expected }), /跳转/);
 });

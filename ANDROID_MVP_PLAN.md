@@ -1,54 +1,51 @@
-# Android 番茄小说阅读器：MVP 计划
+# Android 手机小说阅读器：MVP 计划
 
 ## 目标
 
-提供一款 Android 阅读器，默认让用户在内置浏览器搜索、选择网站并识别小说目录，手机直接获取文本章节；番茄、笔趣阁和天涯为可选固定来源，Python 下载服务保持可选。支持 TXT/EPUB 导入、离线阅读和阅读位置恢复。
+打造一款独立运行于 Android 手机的阅读器。默认聚合小说来源搜索，由用户选源、核对目录与试读后下载章节到本地并离线阅读。内置浏览器提供补充搜索和网页识别。产品不依赖电脑下载器或电脑服务。
 
 ## 当前实现
 
 - 搜索书籍、显示章节目录并选择连续章节范围。
-- 内置必应/百度网页搜索，用户选网站打开目录，识别后核对来源网址、章节数与首章试读。支持部分动态文本页，无法保证任意网站可读；不自动汇总全网候选。
-- 番茄、笔趣阁和天涯书库均可在手机搜索、获取目录、下载和更新；手机番茄使用公共第三方 API，无需用户自建 Python 服务。其他书源可通过 Python 服务获取。
-- 手机网络层支持限速、重试和 UTF-8/GBK 解码；笔趣阁目录最多 200 页、正文最多 50 页；番茄字体映射用于正文解码。
-- 手机章节缓存按书籍和章节身份校验并原子保存。下载取消或失败不会将未完成范围写成 TXT，已完成章节缓存保留供重新选择相同范围复用，不自动续跑任务；下载需保持应用前台。
-- 书架更新只追加后续章节到原 TXT，保留阅读位置，并支持暂停。
-- 导入 TXT/EPUB 到应用私有目录。
+- 内置网页搜索，用户自行选择网站并打开目录，识别后核对来源网址、章节数与首章预览；只覆盖部分网页，不自动汇总全网候选。
+- 网页正文优先使用静态 HTTP 获取；需要渲染、Cookie 或静态读取失败时回退到 WebView。
+- 笔趣阁（fsshu）、笔趣阁345、爱下电子书、笔趣阁5、天涯和 3A电子书可在手机聚合搜索、获取目录与试读；试读通过后可下载和更新，网站可用性可能变化。番茄来源已移除，旧本地书籍与进度保留。
+- 手机网络层支持限速、重试和 UTF-8/GBK 解码；解析规则按来源维护。
+- 下载任务在手机本地持久化，支持暂停与继续，应用重启后可恢复；已完成章节缓存可复用。下载传输需要应用前台运行，不提供系统级后台服务。
+- 书架更新追加后续章节到原文件并保留阅读位置。
+- 导入 TXT/EPUB 到应用私有目录并离线阅读。
 - 使用 SQLite 保存书架、章节进度、滚动位置和阅读设置。
-- 支持章节目录、前后翻章、字号/行距/夜间模式与翻页方式设置。
+- 支持章节目录、前后翻章、字号、行距、夜间模式与翻页设置。
+- 旧电脑书架 TXT、记录和阅读进度不迁移到手机。旧来源文件可导入阅读，未移植的来源不支持在线更新。
 
 ## 架构
 
 ```text
 Expo / React Native
-  ├─ App.tsx                  搜索、书架、下载和阅读流程
-  ├─ src/downloaderClient.ts  下载模式、Python 服务连接与请求
-  ├─ src/WebNovelBrowser.tsx  网页搜索、自选目录与共享 Cookie 的阅读 WebView
-  ├─ src/webPageSession.ts    网页快照、超时与取消
-  ├─ src/webNovelParser.ts / webNovelSources.ts 通用文本目录和正文识别
-  ├─ src/nativeSources.ts     手机三源路由
-  ├─ src/nativeHttp.ts        限速重试与 UTF-8 / GBK 解码
-  ├─ src/tomatoNativeSource.ts / tomatoNativeParser.ts  番茄公共 API
-  ├─ src/biqugeParser.ts      笔趣阁 HTML 与分页规则
-  ├─ src/htmlTree.ts          共享 HTML 树解析
-  ├─ src/tianyaParser.ts      天涯正文/目录规则
-  ├─ src/chapterCache.ts      按来源身份校验的原子章节缓存
-  ├─ src/tomatoApi.ts         搜索排序、目录与章节契约
-  ├─ src/tomatoDownload.ts    章节下载、TXT 生成和书架登记
-  ├─ ../downloader/core.py    官网请求、解码、缓存与 TXT 导出
-  ├─ src/epub.ts              TXT/EPUB 内容解析
-  └─ src/libraryRepository.ts SQLite 书架、进度和设置
-       └─ Expo 文件系统、文档选择器和 SQLite 模块
+  ├─ App.tsx                         搜索、书架、下载任务和阅读流程
+  ├─ src/WebNovelBrowser.tsx         网页搜索、自选目录与共享 Cookie 的 WebView
+  ├─ src/webPageSession.ts            网页快照、超时与取消
+  ├─ src/webNovelParser.ts            网页目录与正文识别
+  ├─ src/nativeSources.ts             手机五来源聚合、逐批结果与来源状态
+  ├─ src/nativeHttp.ts                限速重试与 UTF-8 / GBK 解码
+  ├─ src/fsshuSource.ts               fsshu 搜索、分页目录与正文
+  ├─ src/biquge345Source.ts           笔趣阁345 搜索、目录与正文分页
+  ├─ src/biqugeParser.ts              笔趣阁解析
+  ├─ src/tianyaParser.ts              天涯书库解析
+  ├─ src/chapterCache.ts              按来源身份校验的原子章节缓存
+  ├─ src/tomatoDownload.ts            章节下载、TXT 生成与更新
+  ├─ src/libraryRepository.ts         SQLite 书架、阅读进度与任务持久化
+  ├─ src/epub.ts                      TXT/EPUB 内容解析
+  └─ Expo 文件系统、文档选择器和 SQLite 模块
 ```
-
-Android 端采用 Expo/TypeScript 应用架构，独立模式在手机运行 TypeScript 适配器；番茄使用公共第三方 HTTP API `http://101.35.133.34:5000`，无需用户自建服务，其可用性可能变化。其他更多书源可选 Python 服务运行在电脑或服务器。两者由阅读器根目录 Git 管理。
 
 ## 范围边界
 
-首版聚焦“搜索 → 选章 → 下载 → 本地书架 → 离线阅读 → 恢复进度”。PDF、TTS、评论/社交、账号体系、云同步、复杂书架标签和跨平台桌面端均不属于当前目标。
+首版聚焦“手机搜索与选站 → 选章 → 下载 → 本地书架 → 离线阅读 → 恢复进度”。PDF、TTS、评论/社交、账号体系、云同步、复杂书架标签和桌面端均不属于当前目标。通用网页解析不保证任意网站可用，也不支持图片、OCR 或 DRM。
 
 ## 后续工作
 
-1. 在目标 Android 设备上覆盖网络中断、下载取消、低存储空间和大章节范围。
-2. 当番茄公共 API、网站页面或字体变化时更新请求与解析器，并确保未知字符不会静默写入。
+1. 在目标 Android 设备上覆盖网络中断、暂停与继续、低存储空间和大章节范围。
+2. 当来源网站页面或字体变化时更新相应解析规则，并确保未知字符不会静默写入。
 3. 验证常见 EPUB 的错误文件、章节顺序和大文件表现。
 4. 完成发布前的隐私说明、版本信息和安装包验收。

@@ -7,8 +7,6 @@ const ts = require('typescript');
 
 function loadSource(name, dependencies, globals = {}) {
   dependencies = { './chapterCache': { cachedReaderChapter: async (_book, _chapter, _title, _signal, fetchChapter) => fetchChapter() }, ...dependencies };
-  if (dependencies['./downloaderClient']) dependencies = { ...dependencies,
-    './downloaderClient': { isStandaloneDownloader: () => false, ...dependencies['./downloaderClient'] } };
   const source = fs.readFileSync(path.join(__dirname, '../src', name + '.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const result = { exports: {} };
@@ -25,9 +23,12 @@ function fixture() {
   const saved = [];
   const requests = [];
   let databaseFailure = false;
+  let maxReadBytes = 0;
+  let fullBytesCalls = 0;
   class File {
     constructor(...parts) { this.uri = parts.map((part) => part.uri ?? part).join('/'); }
     get exists() { return files.has(this.uri); }
+    get size() { return Buffer.byteLength(files.get(this.uri) ?? ''); }
     create(options = {}) { if (this.exists && !options.overwrite) throw Error('already exists'); files.set(this.uri, ''); }
     moveSync(destination) {
       if (destination.exists) throw Error('already exists');
@@ -37,14 +38,36 @@ function fixture() {
     }
     write(value) { files.set(this.uri, value); }
     delete() { files.delete(this.uri); }
-    async bytes() { return Buffer.from(files.get(this.uri)); }
+    async bytes() { fullBytesCalls += 1; return Buffer.from(files.get(this.uri)); }
     async text() { return files.get(this.uri); }
+    open(mode = 'rw') {
+      const uri = this.uri;
+      let offset = mode === 'wa' ? this.size : 0;
+      if (mode === 'w') files.set(uri, '');
+      return {
+        get size() { return Buffer.byteLength(files.get(uri) ?? ''); },
+        get offset() { return offset; }, set offset(value) { offset = value; },
+        readBytes(length) {
+          maxReadBytes = Math.max(maxReadBytes, length);
+          const bytes = Buffer.from(files.get(uri) ?? '').subarray(offset, offset + length);
+          offset += bytes.length;
+          return new Uint8Array(bytes);
+        },
+        writeBytes(bytes) {
+          const current = Buffer.from(files.get(uri) ?? '');
+          const next = Buffer.concat([current.subarray(0, offset), Buffer.from(bytes), current.subarray(offset + bytes.length)]);
+          files.set(uri, next.toString('utf8'));
+          offset += bytes.length;
+        },
+        close() {},
+      };
+    }
   }
   class Directory { constructor(...parts) { this.uri = parts.join('/'); } create() {} }
-  const epub = loadSource('epub', {});
+  const epub = loadSource('epub', { 'expo-file-system': { FileMode: { ReadOnly: 'r' } } });
   const repository = {
     loadBooks: async () => saved,
-    persistBook: async (book) => { saved.push(book); },
+    persistBook: async (book) => { if (databaseFailure) throw Error('database unavailable'); saved.push(book); },
     saveTomatoUpdate: async (id, count) => {
       if (databaseFailure) throw Error('database unavailable');
       saved.find((book) => book.id === id).chapterCount = count;
@@ -58,11 +81,11 @@ function fixture() {
     },
   };
   const download = loadSource('tomatoDownload', {
-    'expo-file-system': { File, Directory, Paths: { document: 'documents' } },
+    'expo-file-system': { File, Directory, FileMode: { Append: 'wa', WriteOnly: 'w', ReadOnly: 'r' }, Paths: { document: 'documents' } },
     './epub': epub, './id': { createLocalId: () => 'local-id' },
     './libraryRepository': repository, './tomatoApi': api,
   });
-  return { ...download, files, saved, requests, epub, setDatabaseFailure: (value) => { databaseFailure = value; } };
+  return { ...download, files, saved, requests, epub, get maxReadBytes() { return maxReadBytes; }, get fullBytesCalls() { return fullBytesCalls; }, setDatabaseFailure: (value) => { databaseFailure = value; } };
 }
 
 async function initial(f) {
@@ -142,6 +165,93 @@ test('pause saves completed chapter; cancellation leaves original file', async (
   assert.equal(f.files.get(book.uri), original);
 });
 
+test('download streams chapter bodies and does not return an accumulated chapter array', async () => {
+  const f = fixture();
+  const result = await f.downloadTomatoBook({ title: '测试书', officialBookId: '100',
+    chapters: Array.from({ length: 3 }, (_, index) => ({ id: String(index), title: `第${index}章` })),
+    firstChapterNumber: 1, signal: new AbortController().signal, onProgress() {},
+  });
+  assert.equal(result.chapters, undefined);
+  assert.equal(result.book.chapterCount, 3);
+  const saved = f.files.get(result.book.uri);
+  assert.ok(saved.indexOf('正文 0') < saved.indexOf('正文 1'));
+  assert.ok(saved.indexOf('正文 1') < saved.indexOf('正文 2'));
+});
+
+test('update copies an existing file in bounded reads without loading it as bytes', async () => {
+  const f = fixture();
+  const book = await initial(f);
+  const uri = book.uri;
+  f.files.set(uri, f.files.get(uri) + '旧正文'.repeat(200000));
+  await f.appendTomatoChapters(book, [{ id: '13', title: '第三章' }], new AbortController().signal, () => {});
+  assert.equal(f.fullBytesCalls, 0);
+  assert.ok(f.maxReadBytes <= 256 * 1024);
+  assert.ok(f.files.get(uri).endsWith('正文 13'));
+});
+
+test('initial database failure removes the promoted download file', async () => {
+  const f = fixture();
+  f.setDatabaseFailure(true);
+  await assert.rejects(initial(f), /database unavailable/);
+  assert.equal(f.files.size, 0);
+  assert.equal(f.saved.length, 0);
+});
+
+test('version 2 recovery restores original when SQLite did not commit and keeps promoted file after commit', async () => {
+  const f = fixture();
+  const book = await initial(f);
+  const original = f.files.get(book.uri);
+  const originalUri = `${book.uri}.update-original`;
+  const stagedUri = `${book.uri}.update-stage`;
+  const journal = { version: 2, beforeCount: 1, afterCount: 2, originalUri, stagedUri };
+
+  f.files.set(originalUri, original);
+  f.files.set(book.uri, 'partial or uncommitted updated bytes');
+  f.files.set(book.uri + '.update-backup', JSON.stringify(journal));
+  await f.recoverTomatoUpdates([book]);
+  assert.equal(f.files.get(book.uri), original);
+  assert.equal(f.files.has(book.uri + '.update-backup'), false);
+
+  const updated = original + '\n\n=== TOMATO_CHAPTER: 第三章 ===\n\n新正文';
+  f.files.set(originalUri, original);
+  f.files.set(book.uri, updated);
+  f.files.set(book.uri + '.update-backup', JSON.stringify(journal));
+  book.chapterCount = 2;
+  await f.recoverTomatoUpdates([book]);
+  assert.equal(f.files.get(book.uri), updated);
+  assert.equal(f.files.has(originalUri), false);
+  assert.equal(f.files.has(book.uri + '.update-backup'), false);
+});
+
+test('updates reject a damaged export or chapter-count mismatch without modifying the source file', async () => {
+  const f = fixture();
+  const book = await initial(f);
+  const uri = book.uri;
+  const original = f.files.get(uri);
+  f.files.set(uri, original.replace('=== TOMATO_CHAPTER:', '=== CORRUPTED_CHAPTER:'));
+  const damaged = f.files.get(uri);
+  await assert.rejects(f.appendTomatoChapters(book, [{ id: '13', title: '第三章' }], new AbortController().signal, () => {}), /章节数量校验/);
+  assert.equal(f.files.get(uri), damaged);
+  assert.equal(f.files.has(uri + '.update-backup'), false);
+
+  f.files.set(uri, '普通 TXT，不能用番茄更新覆盖');
+  const ordinary = f.files.get(uri);
+  await assert.rejects(f.appendTomatoChapters(book, [{ id: '13', title: '第三章' }], new AbortController().signal, () => {}), /格式不支持/);
+  assert.equal(f.files.get(uri), ordinary);
+});
+
+test('startup removes abandoned staging files when a crash happened before journaling', async () => {
+  const f = fixture();
+  const book = await initial(f);
+  const original = f.files.get(book.uri);
+  f.files.set(book.uri + '.update-stage', 'incomplete staged bytes');
+  f.files.set(book.uri + '.update-backup.tmp', 'incomplete journal');
+  await f.recoverTomatoUpdates([book]);
+  assert.equal(f.files.get(book.uri), original);
+  assert.equal(f.files.has(book.uri + '.update-stage'), false);
+  assert.equal(f.files.has(book.uri + '.update-backup.tmp'), false);
+});
+
 test('already shelved book uses update instead of duplicating files', async () => {
   const f = fixture();
   await initial(f);
@@ -150,125 +260,17 @@ test('already shelved book uses update instead of duplicating files', async () =
   assert.equal(f.saved.length, 1);
 });
 
-test('downloader configuration rejects credentials and non-HTTP schemes', () => {
-  const client = loadSource('downloaderClient', {});
-  assert.equal(client.normalizeDownloaderUrl(' http://192.168.1.2:5000/ '), 'http://192.168.1.2:5000');
-  for (const url of ['file:///book', 'http://user:password@host:5000', 'http://host/api', 'http://host/?token=secret']) {
-    assert.throws(() => client.normalizeDownloaderUrl(url));
-  }
-});
-
-test('book ID and catalog links preserve long IDs without visiting official websites', () => {
-  const api = loadSource('tomatoApi', { './downloaderClient': { downloaderRequest() { throw Error('network not expected'); } } });
+test('legacy persisted IDs remain valid without exposing the removed numeric import helper', () => {
+  const api = loadSource('tomatoApi', {});
   const id = '7143038691944959011';
-  assert.equal(api.bookIdFromInput(` ${id} `), id);
-  assert.equal(api.bookIdFromInput(`https://fanqienovel.com/page/${id}?source=share`), id);
-  assert.equal(api.bookIdFromInput(`https://www.fanqienovel.com/page/${id}/`), id);
-  for (const input of ['书名', 'https://other.test/page/100', 'https://fanqienovel.com/reader/100', '100abc']) {
-    assert.equal(api.bookIdFromInput(input), undefined);
-  }
+  assert.equal(api.validRemoteId(id), true);
+  assert.equal(api.bookIdFromInput, undefined);
 });
 
-test('reference search response and reader chapter contract work together', async () => {
-  const calls = [];
-  const api = loadSource('tomatoApi', { './downloaderClient': { downloaderRequest: async (path, timeout, signal, body) => {
-    calls.push({ path, timeout, signal, body });
-    if (path.startsWith('/api/search?')) return { code: 200, data: { search_tabs: [{ title: '书籍', data: [
-      { book_data: [{ book_id: '7143038691944959011', book_name: '测试小说', author: '作者' }] },
-    ] }] } };
-    if (path.endsWith('/chapters')) return { title: '测试小说', chapters: [{ id: '7173216089122439711', title: '第一章' }] };
-    return { chapters: [{ id: '7173216089122439711', title: '第一章', text: '下载正文', cached: false }] };
-  } } });
-  const books = await api.searchBooks('测试小说');
-  assert.equal(books.length, 1);
-  assert.equal(books[0].id, '7143038691944959011');
-  const catalog = await api.getBookCatalog(books[0].id);
-  assert.equal(catalog.title, '测试小说');
-  assert.equal(catalog.chapters[0].id, '7173216089122439711');
-  const controller = new AbortController();
-  const chapter = await api.getReaderChapter(books[0].id, catalog.chapters[0].id, 'fallback', controller.signal);
-  assert.equal(chapter.text, '下载正文');
-  assert.equal(calls[2].signal, controller.signal);
-  assert.equal(calls[2].body.chapterIds[0], '7173216089122439711');
-  assert.ok(calls.every(({ path }) => path.startsWith('/api/')));
-});
 
-test('invalid catalog and mismatched or garbled chapter bodies cannot enter the reader', async () => {
-  let payload;
-  const api = loadSource('tomatoApi', { './downloaderClient': { downloaderRequest: async () => payload } });
-  for (const value of [null, { title: '书', chapters: [] }, { title: '书', chapters: [{ id: 7173216089122439711, title: '章' }] }]) {
-    payload = value;
-    await assert.rejects(api.getBookCatalog('100'), /目录|章节/);
-  }
-  for (const value of [null, { chapters: [{ id: '12', text: 'wrong chapter' }] },
-    { chapters: [{ id: '11', text: ' ' }] }, { chapters: [{ id: '11', text: '\uf000' }] }]) {
-    payload = value;
-    await assert.rejects(api.getReaderChapter('100', '11', '第一章'), /章节|字体/);
-  }
-});
 
-test('connection reports missing API configuration; JSON errors and cancellation are clear', async () => {
-  let response = { ok: true, json: async () => ({ service: 'tomato-downloader', version: 1, upstreamConfigured: false }) };
-  let requests = 0;
-  const client = loadSource('downloaderClient', {}, { fetch: async () => { requests += 1; return response; } });
-  await assert.rejects(client.checkDownloaderConnection('http://host:5000'), /TOMATO_API_URL/);
-  response = { ok: true, json: async () => ({ service: 'tomato-downloader', version: 1, upstreamConfigured: true }) };
-  assert.equal(await client.checkDownloaderConnection('http://host:5000'), 'http://host:5000');
-  client.configureDownloader('http://host:5000');
-  response = { ok: false, status: 502, json: async () => { throw SyntaxError('HTML instead of JSON'); } };
-  await assert.rejects(client.downloaderRequest('/api/search'), /HTTP 502/);
-  response = { ok: true, json: async () => { throw SyntaxError('bad JSON'); } };
-  await assert.rejects(client.downloaderRequest('/api/search'), /无效 JSON/);
-  const controller = new AbortController();
-  controller.abort();
-  const before = requests;
-  await assert.rejects(client.downloaderRequest('/api/search', 1000, controller.signal), /取消/);
-  assert.equal(requests, before);
-});
 
-test('multi-source search preserves separate copies and chapter source identity', async () => {
-  const calls = [];
-  let warning = '';
-  const api = loadSource('tomatoApi', { './downloaderClient': { downloaderRequest: async (path, timeout, signal, body) => {
-    calls.push({ path, timeout, body });
-    if (path.startsWith('/api/search?')) return { books: [
-      { id: 'alpha~MTAw', title: '测试小说', author: '甲', sourceName: '甲书源', sourceId: 'alpha' },
-      { id: 'beta~MTAw', title: '测试小说', author: '甲', sourceName: '乙书源', sourceId: 'beta' },
-    ], warnings: [{ sourceId: 'offline', message: 'timeout' }] };
-    if (path.endsWith('/chapters')) return { title: '测试小说', sourceId: 'alpha', sourceName: '甲书源',
-      chapters: [{ id: 'alpha~MTE', title: '第一章', accessible: true }] };
-    return { chapters: [{ id: 'alpha~MTE', text: '正文 <真实字符>' }] };
-  } } });
-  const books = await api.searchBooks('测试小说', 'all', (value) => { warning = value; });
-  assert.equal(books.length, 2);
-  assert.equal(books[0].sourceName, '甲书源');
-  assert.notEqual(books[0].id, books[1].id);
-  assert.match(warning, /1 个书源/);
-  assert.equal(calls.length, 1);
-  assert.match(calls[0].path, /source=all/);
-  const catalog = await api.getBookCatalog(books[0].id);
-  assert.equal(catalog.chapters[0].accessible, true);
-  assert.equal((await api.getReaderChapter(books[0].id, catalog.chapters[0].id, 'fallback')).text, '正文 <真实字符>');
-  assert.equal(calls[2].body.chapterIds[0], 'alpha~MTE');
-  assert.match(calls[2].path, /alpha~MTAw/);
-});
 
-test('source discovery supports old servers; catalog links resolve through Python', async () => {
-  let multiSource = false;
-  const api = loadSource('tomatoApi', { './downloaderClient': { downloaderRequest: async (path) => {
-    if (path === '/api/health') return { multiSource };
-    if (path === '/api/sources') return { sources: [{ id: 'alpha', name: '甲书源', searchable: true }] };
-    return { id: 'alpha~MTAw', title: '测试小说', sourceId: 'alpha', sourceName: '甲书源' };
-  } } });
-  assert.equal((await api.getDownloadSources()).length, 0);
-  multiSource = true;
-  assert.equal((await api.getDownloadSources())[0].id, 'alpha');
-  const book = await api.resolveBookLink('https://example.test/book/100/');
-  assert.equal(book.id, 'alpha~MTAw');
-  const client = loadSource('downloaderClient', {}, { fetch: async () => ({ ok: true,
-    json: async () => ({ service: 'tomato-downloader', version: 1, upstreamConfigured: false, multiSource: true }) }) });
-  assert.equal(await client.checkDownloaderConnection('http://host:5000'), 'http://host:5000');
-});
 
 test('download and update retain a non-Tomato source; locked range never writes', async () => {
   const f = fixture();
@@ -284,4 +286,24 @@ test('download and update retain a non-Tomato source; locked range never writes'
     signal: new AbortController().signal, onProgress() {} }), /登录或购买/);
   assert.equal(other.files.size, 0);
   assert.equal(other.requests.length, 0);
+});
+
+test('resumable downloads reuse a stable file ID and reconcile promotion before database commit', async () => {
+  const f = fixture();
+  f.files.set('documents/books/resume-id.txt', 'orphaned promoted bytes');
+  const options = {
+    title: '可恢复书', officialBookId: '100', localBookId: 'resume-id',
+    chapters: [{ id: '11', title: '第一章' }, { id: '12', title: '第二章' }],
+    firstChapterNumber: 1, signal: new AbortController().signal, onProgress() {},
+  };
+  const first = await f.downloadTomatoBook(options);
+  assert.equal(first.book.id, 'resume-id');
+  assert.match(f.files.get(first.book.uri), /正文 11[\s\S]*正文 12/);
+  assert.equal(f.files.size, 1);
+  const requestCount = f.requests.length;
+
+  const repeated = await f.downloadTomatoBook(options);
+  assert.equal(repeated.book.id, 'resume-id');
+  assert.equal(f.saved.length, 1);
+  assert.equal(f.requests.length, requestCount);
 });

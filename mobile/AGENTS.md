@@ -1,23 +1,18 @@
 # Project guidance
 
-This is an Android-first Expo/React Native reader. The active entry point is `App.tsx`; the default “Find on the web” flow uses an embedded browser so users can search, choose a site, open a catalog, preview its first chapter, and save selected chapters. Tomato, Biquge, and Tianya remain selectable fixed sources; the Python service remains optional for broader retrieval.
+This is an Android-first Expo/React Native reader and the only product target. Default network import aggregates phone-native book sources, streams results, groups matching titles with known matching authors, and lets users choose an original source. Preview must succeed before creating a download. The embedded browser offers supplemental web search and catalog recognition. Do not add or restore a desktop downloader or computer-hosted service.
 
 ## Architecture
 
-- `App.tsx` owns screen composition and coordinates user actions.
-- `src/downloaderClient.ts` owns the download mode and configured Python service connection.
-- `src/tomatoApi.ts` routes requests to the active download mode and owns search ranking and the chapter contract.
-- `src/WebNovelBrowser.tsx` owns the visible browser and a mounted reader WebView that shares Android's WebView cookie store. `src/webPageSession.ts` registers page loaders, validates URLs/HTML, and takes a fixed page snapshot.
-- `src/webNovelParser.ts` and `src/webNovelSources.ts` recognize supported text containers and chapter naming patterns. The initial catalog uses the user's rendered DOM. Subsequent pages first fetch credential-free public HTML and validate it with the same parser, then fall back to the shared-cookie WebView when needed. Catalog and body pagination each stop at 50 pages; refuse a catalog when its pagination cannot be recognized. Do not promise compatibility with arbitrary sites, image text, OCR, or DRM; a first-chapter preview does not prove later chapters will parse. Web chapter titles must match the catalog before caching; parser revisions invalidate earlier web cache records without migrating saved books.
-- `src/nativeSources.ts` routes the three phone-native sources; `src/nativeHttp.ts` owns throttling, retry, and text decoding. `src/tomatoNativeSource.ts` and `src/tomatoNativeParser.ts` own direct Tomato API handling; `src/biqugeParser.ts`, `src/htmlTree.ts`, and `src/tianyaParser.ts` own the Biquge/Tianya HTML rules. `src/webText.ts` decodes UTF-8/GBK without Node or native dependencies.
-- `src/chapterCache.ts` stores validated per-book/per-chapter JSON cache entries with atomic writes. A cancelled or failed range does not create an incomplete TXT; completed chapters remain reusable when the user selects the same range again. This cache does not automatically resume a download task. Phone downloads require the app to remain in the foreground.
-- `src/tomatoDownload.ts` owns the selected-chapter download and local-save workflow.
-- `../downloader/core.py` owns service-mode legacy third-party API retrieval, decoding, caching and server TXT export; `../downloader/sources.py` adapts the pinned multi-site downloader. Only explicitly ported source adapters run on the phone; unsupported sources stay in service mode.
-- `src/sourceIdentity.ts` preserves numeric Tomato IDs and `source~base64url` IDs for fixed and Python sources. Web books use `web~base64url(canonical URL)` (URL limit 1536, token limit 2048); the legacy Python token limit remains 240. Web-source requests always stay in the phone WebView, even when the service mode is selected. Do not change saved IDs; never match chapters across books by chapter ID alone.
-- `src/fanqieHtml.ts` supplies the active Tomato HTML/font decoder; keep its font mapping aligned with the service reference.
-- `src/epub.ts` owns TXT/EPUB parsing.
-- `src/libraryRepository.ts` owns SQLite persistence.
-- The app currently uses a small screen-state union and modal flows. Do not add a routing framework unless the product grows into separate route navigation.
+- `App.tsx` owns screen composition and coordinates user actions and persisted download tasks.
+- `src/WebNovelBrowser.tsx` owns the visible browser and mounted reader WebView. `src/webPageSession.ts` registers page loaders, validates URLs/HTML, and takes a fixed page snapshot.
+- `src/webNovelParser.ts` and `src/webNovelSources.ts` recognize supported text containers and chapter naming patterns. Web pages are fetched through static HTTP when possible, with WebView rendering as fallback for page state or failed static reads. Catalog and body pagination each stop at 50 pages; refuse a catalog when its pagination cannot be recognized. Do not promise compatibility with arbitrary sites, image text, OCR, or DRM; a first-chapter preview does not prove later chapters will parse.
+- `src/nativeSources.ts` routes six phone-native sources (Fsshu, Biquge345, Ixdzs8, Biquge5, Tianya, Aaatxt), applies a 15-second search budget per source, and reports partial results and source status. `src/bookSearchGroups.ts` groups display results without rewriting book/chapter identities; unknown authors remain separate. `src/nativeHttp.ts` owns throttling, retry, and text decoding. `src/fsshuSource.ts`, `src/biquge345Source.ts`, `src/ixdzs8Source.ts`, and `src/aaatxtSource.ts` own their HTML/form adapters; `src/biqugeParser.ts`, `src/htmlTree.ts`, and `src/tianyaParser.ts` own the Biquge5/Tianya HTML rules. `src/webText.ts` decodes UTF-8/GBK without Node or native dependencies. Reject damaged text and challenge pages; never execute arbitrary source scripts. Tomato is retired: refuse its numeric/encoded IDs and URLs before fetching; keep existing local books, cache, tasks and reading progress intact.
+- `src/chapterCache.ts` stores validated per-book/per-chapter JSON cache entries with atomic writes. Persisted download tasks can be paused and continued after a restart; completed chapters are reusable. Downloads transfer only while the app is in the foreground; there is no Android system background service.
+- `src/tomatoDownload.ts` owns selected-chapter downloads, local save, and book updates. `src/libraryRepository.ts` owns SQLite persistence for the shelf, reading progress, settings, and download tasks.
+- `src/epub.ts` owns TXT/EPUB parsing; `src/readerContent.ts` defines plain-text reader chapter content. Tomato API and font decoder modules have been removed.
+- Saved book and chapter identities must remain stable. Never match chapters across books by chapter ID alone.
+- The app uses a small screen-state union and modal flows. Do not add a routing framework unless the product grows into separate route navigation.
 - There is no custom Kotlin or Rust bridge in the active source.
 
 ## Expo changes
@@ -34,5 +29,4 @@ Expo changes between SDK versions. Before changing Expo, React Native, or native
 
 ## Local checks
 
-Run `npx tsc --noEmit` from `mobile/` after TypeScript changes. The repository does not currently define a separate lint script.
-Run `npm test` for download/update regressions and `python -m unittest discover -s downloader/tests` from the repository root for Python changes.
+Run `npx tsc --noEmit` from `mobile/` after TypeScript changes. The repository does not currently define a separate lint script. Run `npm test` for reader and download regressions.
