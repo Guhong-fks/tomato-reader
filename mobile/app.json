@@ -7,11 +7,15 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "plugins": [
-      "./plugins/withDownloaderNetworkSecurity"
+      "./plugins/withDownloaderNetworkSecurity",
+      "./plugins/withAndroidReleaseSigning"
     ],
     "android": {
       "package": "com.tomato.reader.mobile",
       "versionCode": 1,
+      "permissions": [
+        "android.permission.REQUEST_INSTALL_PACKAGES"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

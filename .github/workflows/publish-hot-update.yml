@@ -1,0 +1,68 @@
+name: Publish hot update
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Short description shown with the update
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish production OTA update
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Verify update bundle
+        working-directory: mobile
+        run: |
+          npx tsc --noEmit
+          npm test
+
+      - name: Verify Expo credentials
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPO_TOKEN" || { echo "Missing GitHub secret: EXPO_TOKEN" >&2; exit 1; }
+          test -n "$EAS_PROJECT_ID" || { echo "Missing GitHub repository variable: EAS_PROJECT_ID" >&2; exit 1; }
+
+      - name: Match OTA runtime to the latest APK release
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          latest_tag="$(curl --fail --silent --show-error \
+            -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/Guhong-fks/tomato-reader/releases/latest \
+            | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).tag_name || ''")"
+          if [[ ! "$latest_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "No stable APK Release is published yet; publish one before sending OTA updates." >&2
+            exit 1
+          fi
+          node scripts/set-release-version.cjs "$latest_tag"
+
+      - name: Publish update to production channel
+        working-directory: mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+          UPDATE_MESSAGE: ${{ inputs.message }}
+        run: npx eas-cli@latest update --channel production --message "$UPDATE_MESSAGE" --environment production --non-interactive

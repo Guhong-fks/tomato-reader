@@ -19,6 +19,7 @@ import { importBookContent, type BookFormat, type Chapter } from './src/epub';
 import { openBookReader, deleteBookReaderIndex, type BookReaderChapter, type BookReaderSession } from './src/bookReader';
 import ReaderScreen from './src/ReaderScreen';
 import { styles } from './src/appStyles';
+import UpdateCenter from './src/UpdateCenter';
 import { createOnlineReaderSession } from './src/onlineReader';
 import { readerBenchmark } from './src/readerBenchmark';
 import { createLocalId } from './src/id';
@@ -61,6 +62,7 @@ export default function App() {
   const [shelfQuery, setShelfQuery] = useState('');
   const [shelfSortMode, setShelfSortMode] = useState<'recent' | 'title'>('recent');
   const [managedBook, setManagedBook] = useState<Book | null>(null);
+  const [showUpdateCenter, setShowUpdateCenter] = useState(false);
   const [editingBookTitle, setEditingBookTitle] = useState(false);
   const [bookTitleDraft, setBookTitleDraft] = useState('');
   const [bookTitleError, setBookTitleError] = useState('');
@@ -666,9 +668,20 @@ export default function App() {
               <Text style={styles.brand}>番茄阅读器</Text>
               <Text style={styles.subtitle}>把喜欢的故事装进口袋</Text>
             </View>
-            <View style={styles.bookCount}>
-              <Text style={styles.bookCountValue}>{books.length}</Text>
-              <Text style={styles.bookCountLabel}>本书</Text>
+            <View style={styles.shelfHeaderActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="打开更新中心"
+                style={({ pressed }) => [styles.updateCenterButton, pressed && styles.pressed]}
+                onPress={() => setShowUpdateCenter(true)}
+              >
+                <Text style={styles.updateCenterButtonGlyph}>↻</Text>
+                <Text style={styles.updateCenterButtonText}>更新</Text>
+              </Pressable>
+              <View style={styles.bookCount}>
+                <Text style={styles.bookCountValue}>{books.length}</Text>
+                <Text style={styles.bookCountLabel}>本书</Text>
+              </View>
             </View>
           </View>
 
@@ -1161,6 +1174,7 @@ export default function App() {
       </Modal>
       <WebPageWorker />
       <WebNovelBrowser visible={showWebBrowser} query={browserQuery} onClose={() => setShowWebBrowser(false)} onInspect={chooseWebResource} />
+      <UpdateCenter visible={showUpdateCenter} onClose={() => setShowUpdateCenter(false)} />
       {busy && screen.kind === 'reader' ? <View style={styles.busy}><ActivityIndicator color="#b64c3d" size="large" /></View> : null}
     </View>
   );
