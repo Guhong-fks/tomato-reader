@@ -3,6 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { strFromU8 } from 'fflate';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
   Alert,
@@ -659,8 +660,12 @@ export default function App() {
   if (loading) return <View style={styles.center}><ActivityIndicator color="#b64c3d" size="large" /></View>;
 
   return (
-    <View style={styles.root}>
-      <StatusBar style={screen.kind === 'reader' && readerPreferences.darkMode ? 'light' : 'dark'} />
+    <SafeAreaProvider style={styles.root}>
+      <StatusBar
+        hidden={screen.kind === 'reader'}
+        style={screen.kind === 'reader' && readerPreferences.darkMode ? 'light' : 'dark'}
+        animated
+      />
       {screen.kind === 'shelf' ? (
         <View style={styles.shelf}>
           <View style={styles.shelfHeader}>
@@ -1176,7 +1181,7 @@ export default function App() {
       <WebNovelBrowser visible={showWebBrowser} query={browserQuery} onClose={() => setShowWebBrowser(false)} onInspect={chooseWebResource} />
       <UpdateCenter visible={showUpdateCenter} onClose={() => setShowUpdateCenter(false)} />
       {busy && screen.kind === 'reader' ? <View style={styles.busy}><ActivityIndicator color="#b64c3d" size="large" /></View> : null}
-    </View>
+    </SafeAreaProvider>
   );
 }
 

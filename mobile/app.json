@@ -24,6 +24,11 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "newArchEnabled": true
+    "newArchEnabled": true,
+    "extra": {
+      "eas": {
+        "projectId": "a1b0b662-1692-4622-aacd-1b204fabaf19"
+      }
+    }
   }
 }
