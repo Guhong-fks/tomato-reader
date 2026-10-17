@@ -11,8 +11,8 @@ const code = ts.transpileModule(source, {
 }).outputText;
 
 test('browser chapter entry opens the validated current chapter without resuming another chapter', () => {
-  const app = fs.readFileSync(path.join(__dirname, '../App.tsx'), 'utf8');
-  const flow = app.slice(app.indexOf('const chooseWebResource ='), app.indexOf('const startOnlineReading ='));
+  const networkImport = fs.readFileSync(path.join(__dirname, '../src/NetworkImportScreen.tsx'), 'utf8');
+  const flow = networkImport.slice(networkImport.indexOf('const chooseWebResource ='), networkImport.indexOf('const startOnlineReading ='));
   assert.match(flow, /inspectWebResource\(page, signal\)/);
   assert.match(flow, /chapterIndex: entry\.chapterIndex, scrollY: 0/);
   assert.match(flow, /initialChapter: entry\.initialChapter/);

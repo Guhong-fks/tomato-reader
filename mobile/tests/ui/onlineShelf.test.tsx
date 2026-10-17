@@ -1,0 +1,238 @@
+import React from 'react';
+import type { ComponentProps } from 'react';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+import ReaderScreen from '../../src/ReaderScreen';
+import { defaultReaderPreferences, persistProgress, persistReaderPreferences } from '../../src/libraryRepository';
+import type { Book, DownloadTask, Progress } from '../../src/libraryRepository';
+import type { BookReaderSession } from '../../src/bookReader';
+import ShelfScreen from '../../src/ShelfScreen';
+
+jest.mock('../../src/libraryRepository', () => ({
+  defaultReaderPreferences: { darkMode: false, fontSize: 18, lineSpacing: 1.9, pageTurnMode: 'scroll' },
+  persistProgress: jest.fn(),
+  persistReaderPreferences: jest.fn(),
+}));
+
+const onlineBook: Book = {
+  id: 'web~Ym9vaw',
+  officialBookId: 'web~Ym9vaw',
+  title: '在线测试书',
+  sourceTitle: '在线测试书',
+  uri: 'https://example.org/book/',
+  format: 'txt',
+  readingMode: 'online',
+  createdAt: 100,
+  chapterCount: 3,
+};
+
+type ShelfProps = ComponentProps<typeof ShelfScreen>;
+
+function shelfProps(overrides: Partial<ShelfProps> = {}): ShelfProps {
+  return {
+    visible: true,
+    books: [],
+    busy: false,
+    error: '',
+    bookUpdateProgress: '',
+    downloadTasks: [],
+    downloadProgress: {},
+    deletingBookId: '',
+    updatingBookId: '',
+    updatePausePending: false,
+    isTaskActive: () => false,
+    onOpenImport: jest.fn(),
+    onOpenUpdates: jest.fn(),
+    onOpenBook: jest.fn(),
+    onPauseBookUpdate: jest.fn(),
+    onCheckBookUpdates: jest.fn(),
+    onDeleteBook: jest.fn(),
+    onRenameBook: jest.fn(async () => {}),
+    onPauseDownloadTask: jest.fn(async () => {}),
+    onResumeDownloadTask: jest.fn(async () => {}),
+    onDiscardDownloadTask: jest.fn(async () => {}),
+    ...overrides,
+  };
+}
+
+function downloadTask(outputBookId: string, title: string): DownloadTask {
+  return {
+    version: 1,
+    outputBookId,
+    title,
+    officialBookId: `alpha~${outputBookId}`,
+    chapters: [{ id: `alpha~chapter-${outputBookId}`, title: '第一章' }],
+    firstChapterNumber: 1,
+    status: 'paused',
+    lastError: '',
+  };
+}
+
+describe('ShelfScreen', () => {
+  test('renders independent download actions and dispatches them for the selected task', async () => {
+    const tasks = [
+      downloadTask('task-a', '第一本待下载'),
+      downloadTask('task-b', '第二本待下载'),
+      downloadTask('task-c', '第三本待下载'),
+    ];
+    const props = shelfProps({ downloadTasks: tasks });
+
+    await render(<ShelfScreen {...props} />);
+
+    for (const task of tasks) {
+      expect(screen.getByRole('button', { name: `继续《${task.title}》下载` })).toBeTruthy();
+      expect(screen.getByRole('button', { name: `移除《${task.title}》下载任务` })).toBeTruthy();
+    }
+
+    await fireEvent.press(screen.getByRole('button', { name: '继续《第二本待下载》下载' }));
+    await fireEvent.press(screen.getByRole('button', { name: '移除《第三本待下载》下载任务' }));
+
+    expect(props.onResumeDownloadTask).toHaveBeenCalledWith(tasks[1], true);
+    expect(props.onDiscardDownloadTask).toHaveBeenCalledWith(tasks[2]);
+  });
+
+  test('labels online books and omits local update controls', async () => {
+    const props = shelfProps({ books: [onlineBook] });
+
+    await render(<ShelfScreen {...props} />);
+
+    expect(screen.getByText('在线')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: `检查《${onlineBook.title}》更新` })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: `打开《${onlineBook.title}》，3章` }));
+    expect(props.onOpenBook).toHaveBeenCalledWith(onlineBook);
+  });
+});
+
+type ReaderProps = ComponentProps<typeof ReaderScreen>;
+
+function readerProps(overrides: Partial<ReaderProps> = {}): ReaderProps {
+  const reader: BookReaderSession = {
+    title: onlineBook.title,
+    chapters: [{ title: '第一章' }, { title: '第二章' }],
+    loadChapter: async (index) => ({ title: `第${index + 1}章`, text: '后续正文。' }),
+  };
+  return {
+    book: onlineBook,
+    reader,
+    initialProgress: { chapterIndex: 1, scrollY: 640, textOffset: 0 },
+    initialChapter: { title: '第二章', text: '正文。' },
+    initialPreferences: defaultReaderPreferences,
+    error: '',
+    onClose: jest.fn(),
+    onError: jest.fn(),
+    onPreferencesChange: jest.fn(),
+    isOnShelf: false,
+    onAddToShelf: jest.fn(async () => {}),
+    ...overrides,
+  };
+}
+
+async function revealReaderMenuAtLatestPosition() {
+  const body = screen.getByLabelText('阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页');
+  await fireEvent(body, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 800 } } });
+  await fireEvent(body, 'contentSizeChange', 360, 3000);
+  await fireEvent(screen.getByText('正文。'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 24 } } });
+  await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 640 } } });
+  await fireEvent(body, 'touchStart', { nativeEvent: { pageX: 180, pageY: 200 } });
+  await fireEvent(body, 'touchEnd', { nativeEvent: { pageX: 180, pageY: 200 } });
+  await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 875 } } });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
+  return { promise, resolve };
+}
+
+describe('ReaderScreen shelf actions', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.mocked(persistProgress).mockResolvedValue(undefined);
+    jest.mocked(persistReaderPreferences).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  test('saves the latest visible position before confirming add to shelf', async () => {
+    const saveStarted = deferred<{ bookId: string; progress: Progress }>();
+    const finishSave = deferred<void>();
+    const addStarted = deferred<void>();
+    const finishAdd = deferred<void>();
+    const props = readerProps({ onAddToShelf: jest.fn(async () => {
+      addStarted.resolve();
+      await finishAdd.promise;
+    }) });
+    jest.mocked(persistProgress).mockImplementation(async (bookId, progress) => {
+      saveStarted.resolve({ bookId, progress });
+      await finishSave.promise;
+    });
+
+    await render(<ReaderScreen {...props} />);
+    await revealReaderMenuAtLatestPosition();
+    await fireEvent.press(screen.getByRole('button', { name: '加入书架' }));
+    const save = await saveStarted.promise;
+
+    expect(save).toEqual({ bookId: onlineBook.id, progress: {
+      chapterIndex: 1,
+      scrollY: 875,
+      textOffset: 0,
+    } });
+    expect(props.onAddToShelf).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishSave.resolve();
+      await addStarted.promise;
+      finishAdd.resolve();
+    });
+    expect(props.onAddToShelf).toHaveBeenCalledTimes(1);
+    expect(props.onError).not.toHaveBeenCalled();
+  });
+
+  test('does not add after a failed progress save, and allows one retry', async () => {
+    const reported = deferred<string>();
+    const callbackEntered = deferred<void>();
+    const finishAdd = deferred<void>();
+    const onAddToShelf = jest.fn(async () => {
+      callbackEntered.resolve();
+      await finishAdd.promise;
+    });
+    const onError = jest.fn((message: string) => { reported.resolve(message); });
+    const props = readerProps({ onAddToShelf, onError });
+    jest.mocked(persistProgress)
+      .mockRejectedValueOnce(new Error('storage unavailable'))
+      .mockResolvedValue(undefined);
+
+    await render(<ReaderScreen {...props} />);
+    await revealReaderMenuAtLatestPosition();
+    await act(async () => {
+      await fireEvent.press(screen.getByRole('button', { name: '加入书架' }));
+      expect(await reported.promise).toContain('加入书架失败：storage unavailable');
+    });
+    expect(onAddToShelf).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', { name: '加入书架' }));
+    await callbackEntered.promise;
+    await fireEvent.press(screen.getByRole('button', { name: '加入书架' }));
+    expect(onAddToShelf).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishAdd.resolve();
+      await finishAdd.promise;
+    });
+  });
+
+  test('shows an already-shelved action as disabled', async () => {
+    await render(<ReaderScreen {...readerProps({ isOnShelf: true })} />);
+    const body = screen.getByLabelText('阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页');
+    await fireEvent(body, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 800 } } });
+    await fireEvent(body, 'touchStart', { nativeEvent: { pageX: 180, pageY: 200 } });
+    await fireEvent(body, 'touchEnd', { nativeEvent: { pageX: 180, pageY: 200 } });
+
+    const button = screen.getByRole('button', { name: '已在书架' });
+    expect(button.props.accessibilityState?.disabled).toBe(true);
+  });
+});

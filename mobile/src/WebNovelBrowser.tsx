@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { canonicalWebUrl } from './webNovelParser';
@@ -98,22 +98,22 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
   const capture = useRef<{ id: string; url: string; cleanup: () => void } | null>(null);
   const inspectionController = useRef<AbortController | null>(null);
   const visibleBefore = useRef(false);
-  const open = (url: string) => { try { const canonical = canonicalWebUrl(url); Keyboard.dismiss();
+  const open = useCallback((url: string) => { try { const canonical = canonicalWebUrl(url); Keyboard.dismiss();
     setUri(canonical); setNavigationRevision((value) => value + 1); setAddress(canonical); setError(''); }
-    catch (error) { setError(error instanceof Error ? error.message : '网址无效'); } };
-  const search = (engine: 'bing' | 'baidu') => {
+    catch (error) { setError(error instanceof Error ? error.message : '网址无效'); } }, []);
+  const search = useCallback((engine: 'bing' | 'baidu') => {
     const keyword = query.trim();
     const searchText = keyword ? `${keyword} 小说 目录` : '小说 目录';
     open(engine === 'bing' ? `https://www.bing.com/search?q=${encodeURIComponent(searchText)}`
       : `https://www.baidu.com/s?wd=${encodeURIComponent(searchText)}`);
-  };
+  }, [open, query]);
   useEffect(() => {
     if (visible && !visibleBefore.current) {
       if (/^https?:\/\//i.test(query)) open(query); else search('bing');
     }
     visibleBefore.current = visible;
     if (!visible && capture.current) { capture.current.cleanup(); capture.current = null; setInspecting(false); }
-  }, [visible, query]);
+  }, [open, query, search, visible]);
   useEffect(() => () => { if (capture.current) capture.current.cleanup(); inspectionController.current?.abort(); }, []);
   const close = () => {
     inspectionController.current?.abort(); inspectionController.current = null;

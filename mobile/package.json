@@ -19,14 +19,25 @@
     "react-native-webview": "13.16.1"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^14.0.1",
+    "@types/jest": "29.5.14",
     "@types/react": "~19.2.2",
-    "typescript": "~6.0.3"
+    "eslint": "^10.13.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jest": "~29.7.0",
+    "jest-expo": "~57.0.6",
+    "test-renderer": "^1.2.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.71.2"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
+    "lint": "eslint App.tsx index.ts \"src/**/*.{ts,tsx}\" \"scripts/**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/run.cjs"
+    "test:logic": "node tests/run.cjs",
+    "test:ui": "jest --config jest.config.cjs --runInBand",
+    "test": "npm run test:logic && npm run test:ui"
   },
   "private": true,
   "description": "Expo-based Android reader for Tomato Novel Downloader"

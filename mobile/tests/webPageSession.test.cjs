@@ -23,7 +23,7 @@ function browserHarness(component) {
     setInterval(fn, ms) { const id = ++sequence; timers.set(id, { fn, at: now + ms, interval: ms }); return id; },
     clearTimeout: (id) => timers.delete(id), clearInterval: (id) => timers.delete(id) };
   const session = loadSession(bindings);
-  const react = { useRef: (current) => ({ current }), useState: (value) => [value, () => {}],
+  const react = { useCallback: (callback) => callback, useRef: (current) => ({ current }), useState: (value) => [value, () => {}],
     useEffect: (fn) => effects.push(fn), createElement(type, props, ...children) {
       if (type === 'WebView' && props.ref) props.ref.current = { injectJavaScript: (script) => scripts.push(script), stopLoading() {} };
       return { type, props: props || {}, children };

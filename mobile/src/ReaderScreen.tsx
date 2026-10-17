@@ -251,7 +251,7 @@ export default function ReaderScreen({
         setStreamLoading(false);
       }
     }
-  }, [chapterIndex, onError, reader]);
+  }, [book.id, chapterIndex, onError, reader]);
 
   const restorePositionIfReady = useCallback((contentHeight = pageMetrics.current.contentHeight) => {
     if (closingRef.current || !restorePending.current) return;
