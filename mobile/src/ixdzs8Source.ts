@@ -1,39 +1,32 @@
-import { nativeRequestText } from './nativeHttp';
 import { elements, parseHtml, textContent, type HtmlNode } from './htmlTree';
 import { sourceRef } from './sourceIdentity';
 import type { RemoteBook, RemoteCatalog } from './tomatoApi';
 import type { DecodedReaderChapter } from './readerContent';
+import { createSiteEngine } from './nativeSourceEngine';
+import { nativeSiteRules } from './nativeSourceRules';
 
-const BASE = 'https://ixdzs8.com';
-const SOURCE = 'ixdzs8';
-const NAME = '爱下电子书';
-const DIGITS = /^[0-9]{1,12}$/;
+const SITE_RULE = nativeSiteRules.ixdzs8;
+const ENGINE = createSiteEngine(SITE_RULE);
+const BASE = SITE_RULE.origin;
+const SOURCE = SITE_RULE.id;
+const NAME = SITE_RULE.name;
 const DAMAGED = /[\uE000-\uF8FF\uFFFD]/u;
 const hasClass = (node: HtmlNode, name: string) => (node.attrs.class ?? '').split(/\s+/).includes(name);
 const clean = (value: string) => value.replace(/\s+/g, ' ').trim();
 
-function bookUrl(raw: string): string {
-  if (!DIGITS.test(raw)) throw new Error('爱下电子书书籍 ID 无效');
-  return `${BASE}/read/${raw}/`;
-}
+const bookUrl = ENGINE.bookUrl;
 export function ixdzs8BookIdFromUrl(input: string): string | undefined {
-  try {
-    const url = new URL(input);
-    if (!['http:', 'https:'].includes(url.protocol) || url.hostname !== 'ixdzs8.com'
-      || url.username || url.password || url.port || url.search || url.hash) return;
-    return /^\/read\/([0-9]{1,12})\/$/.exec(url.pathname)?.[1];
-  } catch { return; }
+  return ENGINE.bookIdFromUrl(input);
 }
 function bookLink(href: string): string | undefined {
   try { return ixdzs8BookIdFromUrl(new URL(href, BASE).href); } catch { return; }
 }
-function check(signal?: AbortSignal) { if (signal?.aborted) throw new Error('请求已取消'); }
+const check = ENGINE.check;
 
 // Follow only the site's own, single browser-verification navigation. Never execute page scripts.
 async function publicHtml(url: string, referer: string, signal?: AbortSignal): Promise<string> {
   const options = { headers: { Referer: referer }, credentials: 'include' as const };
-  let html = await nativeRequestText(url, signal, 18000, options);
-  check(signal);
+  let html = await ENGINE.requestText(url, signal, 18000, options);
   if (/正在验证浏览器|正在進行安全驗證/.test(html)) {
     const token = /(?:let|var|const)\s+token\s*=\s*["']([A-Za-z0-9+/_=-]{1,1024})["']/.exec(html)?.[1];
     if (!token || !/window\.location\.href\s*=\s*location\.pathname\s*\+\s*["']\?challenge=["']\s*\+\s*encodeURIComponent\(token\)/.test(html)) {
@@ -41,16 +34,14 @@ async function publicHtml(url: string, referer: string, signal?: AbortSignal): P
     }
     const challengeUrl = new URL(new URL(url).pathname, BASE);
     challengeUrl.searchParams.set('challenge', token);
-    html = await nativeRequestText(challengeUrl.href, signal, 18000,
+    html = await ENGINE.requestText(challengeUrl.href, signal, 18000,
       { ...options, verificationReturnUrl: `${challengeUrl.origin}${challengeUrl.pathname}` });
-    check(signal);
     if (/正在验证浏览器|正在進行安全驗證|captcha/i.test(html)) {
       throw new Error('爱下电子书验证未完成，请打开原网页或更换来源');
     }
     // The declared navigation drops the search query. Restore it after that single hop.
     if (new URL(url).search) {
-      html = await nativeRequestText(url, signal, 18000, options);
-      check(signal);
+      html = await ENGINE.requestText(url, signal, 18000, options);
     }
   }
   if (/正在验证浏览器|正在進行安全驗證|captcha|连接数据库失败/i.test(html)) {
@@ -119,11 +110,10 @@ export function parseIxdzs8Catalog(raw: string, info: string, payload: unknown):
 export async function ixdzs8Catalog(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
   const url = bookUrl(raw);
   const info = await publicHtml(url, `${BASE}/`, signal);
-  const json = await nativeRequestText(`${BASE}/novel/clist/`, signal, 18000, {
+  const json = await ENGINE.requestText(`${BASE}/novel/clist/`, signal, 18000, {
     method: 'POST', body: `bid=${raw}`, credentials: 'include',
     headers: { Referer: url, Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
   });
-  check(signal);
   let payload: unknown;
   try { payload = JSON.parse(json); } catch { throw new Error('爱下电子书目录响应无效或需要验证'); }
   return parseIxdzs8Catalog(raw, info, payload);

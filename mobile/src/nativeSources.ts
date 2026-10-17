@@ -1,7 +1,8 @@
 import type { RemoteBook, RemoteCatalog, RemoteSource } from './tomatoApi';
 import type { DecodedReaderChapter } from './readerContent';
 import { sourceRef, splitSourceRef } from './sourceIdentity';
-import { nativeRequestText } from './nativeHttp';
+import { createNativeSourceEngine, requestSourceText, type NativeSourceRule } from './nativeSourceEngine';
+import { nativeSiteRules } from './nativeSourceRules';
 import { parseTianyaIndex, parseTianyaIndexPages, parseTianyaCatalog, parseTianyaChapter,
   tianyaBookIdFromUrl, tianyaBookUrl, tianyaChapterUrl } from './tianyaParser';
 import { biqugeBookIdFromUrl, biqugeBookUrl, biqugeChapterUrl,
@@ -14,14 +15,6 @@ import { biquge345BookIdFromUrl, biquge345Search, biquge345Catalog, biquge345Cha
 import type { SourceSearchStatus } from './tomatoApi';
 export type { SourceSearchStatus } from './tomatoApi';
 
-export const nativeSourceList: RemoteSource[] = [
-  { id: 'fsshu', name: '笔趣阁（fsshu）', searchable: true },
-  { id: 'biquge345', name: '笔趣阁345', searchable: true },
-  { id: 'ixdzs8', name: '爱下电子书', searchable: true },
-  { id: 'biquge5', name: '笔趣阁5', searchable: true },
-  { id: 'tianyabooks', name: '天涯书库（华文文学索引）', searchable: true },
-  { id: 'aaatxt', name: '3A电子书', searchable: true },
-];
 let tianyaIndex: { expires: number; books: RemoteBook[] } | undefined;
 const catalogCache = new Map<string, { expires: number; catalog: RemoteCatalog }>();
 
@@ -40,23 +33,14 @@ function book(raw: string, title: string, site: string, author = '', description
 }
 
 export function nativeResolveBook(url: string): RemoteBook {
-  const fsshu = fsshuBookIdFromUrl(url);
-  if (fsshu) return { ...book(fsshu, fsshu, 'fsshu'), resourceUrl: `https://www.fsshu.com/biquge/${fsshu}/` };
-  const biquge345 = biquge345BookIdFromUrl(url);
-  if (biquge345) return { ...book(biquge345, biquge345, 'biquge345'), resourceUrl: `https://www.xbiquge345.com/book/${biquge345}/` };
-  const ixdzs8 = ixdzs8BookIdFromUrl(url);
-  if (ixdzs8) return { ...book(ixdzs8, ixdzs8, 'ixdzs8'), resourceUrl: `https://ixdzs8.com/read/${ixdzs8}/` };
-  const aaatxt = aaatxtBookIdFromUrl(url);
-  if (aaatxt) return { ...book(aaatxt, aaatxt, 'aaatxt'), resourceUrl: `http://www.aaatxt.com/shu/${aaatxt}.html` };
   let hostname = '';
   try { hostname = new URL(url).hostname.toLowerCase(); } catch { /* Let the generic URL validator report malformed links. */ }
   if (hostname === 'fanqienovel.com' || hostname.endsWith('.fanqienovel.com')) {
     throw new Error('番茄来源已移除；请粘贴其他来源的目录网址');
   }
-  const biquge = biqugeBookIdFromUrl(url);
-  if (biquge) return book(biquge, biquge, 'biquge5');
-  const tianya = tianyaBookIdFromUrl(url);
-  if (tianya) return book(tianya, tianya, 'tianyabooks');
+  const resolved = sourceEngine.resolveBook(url);
+  if (resolved) return { ...book(resolved.raw, resolved.raw, resolved.site),
+    ...(resolved.resourceUrl ? { resourceUrl: resolved.resourceUrl } : {}) };
   return webBookFromUrl(url);
 }
 
@@ -64,32 +48,27 @@ function throwIfSearchCancelled(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Error('搜索已取消');
 }
 
-async function searchSource(keyword: string, source: string, signal?: AbortSignal): Promise<RemoteBook[]> {
-  throwIfSearchCancelled(signal);
-  if (source === 'fsshu') return fsshuSearch(keyword, signal);
-  if (source === 'biquge345') return biquge345Search(keyword, signal);
-  if (source === 'ixdzs8') return ixdzs8Search(keyword, signal);
-  if (source === 'aaatxt') return aaatxtSearch(keyword, signal);
-  if (source === 'biquge5') {
-    const html = await nativeRequestText(`https://www.biquge5.com/search.php?q=${encodeURIComponent(keyword)}`, signal);
-    throwIfSearchCancelled(signal);
-    return parseBiqugeSearch(html)
-      .map((item) => book(item.rawId, item.title, source, item.author, item.description, item.coverUrl));
-  }
-  if (source !== 'tianyabooks') throw new Error('此来源尚未支持手机搜索');
+async function searchBiquge5(keyword: string, signal?: AbortSignal): Promise<RemoteBook[]> {
+  const base = nativeSiteRules.biquge5.origin;
+  const html = await requestSourceText(`${base}/search.php?q=${encodeURIComponent(keyword)}`, signal, 25000, {}, '搜索已取消');
+  return parseBiqugeSearch(html)
+    .map((item) => book(item.rawId, item.title, 'biquge5', item.author, item.description, item.coverUrl));
+}
+
+async function searchTianya(keyword: string, signal?: AbortSignal): Promise<RemoteBook[]> {
   if (!tianyaIndex || tianyaIndex.expires < Date.now()) {
-    const first = await nativeRequestText('https://www.tianyabooks.com/cn/', signal);
+    const first = await requestSourceText(`${nativeSiteRules.tianyabooks.origin}/cn/`, signal, 25000, {}, '搜索已取消');
     throwIfSearchCancelled(signal);
     const entries = parseTianyaIndex(first);
     for (const url of parseTianyaIndexPages(first)) {
-      const html = await nativeRequestText(url, signal);
+      const html = await requestSourceText(url, signal, 25000, {}, '搜索已取消');
       throwIfSearchCancelled(signal);
       const page = parseTianyaIndex(html);
       if (!page.length) throw new Error('天涯索引分页没有返回有效条目，请重试');
       entries.push(...page);
     }
     const unique = new Map(entries.map((entry) => [entry.rawId, entry]));
-    const books = [...unique.values()].map((item) => book(item.rawId, item.title, source, item.author));
+    const books = [...unique.values()].map((item) => book(item.rawId, item.title, 'tianyabooks', item.author));
     if (!books.length) throw new Error('天涯书库没有返回有效索引');
     throwIfSearchCancelled(signal);
     tianyaIndex = { expires: Date.now() + 10 * 60 * 1000, books };
@@ -97,6 +76,81 @@ async function searchSource(keyword: string, source: string, signal?: AbortSigna
   throwIfSearchCancelled(signal);
   const terms = keyword.normalize('NFKC').toLowerCase().trim().split(/[\s,，、;；:：|｜]+/);
   return tianyaIndex.books.filter((item) => terms.every((term) => `${item.title} ${item.author}`.normalize('NFKC').toLowerCase().includes(term)));
+}
+
+async function catalogTianya(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
+  const site = nativeSiteRules.tianyabooks.id;
+  const sourceName = nativeSiteRules.tianyabooks.name;
+  const html = await requestSourceText(tianyaBookUrl(raw), signal, 25000, {}, '下载已取消');
+  const parsed = parseTianyaCatalog(html, raw);
+  return { title: parsed.title, sourceId: site, sourceName,
+    chapters: parsed.chapters.map((chapter) => ({ id: sourceRef(site, chapter.rawId), title: chapter.title })) };
+}
+
+async function catalogBiquge5(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
+  const site = nativeSiteRules.biquge5.id;
+  const sourceName = nativeSiteRules.biquge5.name;
+  const firstUrl = biqugeBookUrl(raw);
+  const first = parseBiqugeCatalog(await requestSourceText(firstUrl, signal, 25000, {}, '下载已取消'), raw);
+  const chapters = new Map(first.chapters.map((item) => [item.rawId, item]));
+  const pending = [...first.pageUrls];
+  const seen = new Set([firstUrl]);
+  while (pending.length) {
+    const url = pending.shift()!;
+    if (seen.has(url)) continue;
+    if (seen.size >= 200) throw new Error('目录分页过多，已停止读取');
+    seen.add(url);
+    const parsed = parseBiqugeCatalog(await requestSourceText(url, signal, 25000, {}, '下载已取消'), raw);
+    if (parsed.title !== first.title) throw new Error('目录分页书名不一致，已停止读取');
+    parsed.chapters.forEach((item) => chapters.set(item.rawId, item));
+    pending.push(...parsed.pageUrls.filter((page) => !seen.has(page)));
+  }
+  return { title: first.title, sourceId: site, sourceName,
+    chapters: [...chapters.values()].map((chapter) => ({ id: sourceRef(site, chapter.rawId), title: chapter.title })) };
+}
+
+async function chapterTianya(rawBookId: string, rawChapterId: string, title: string,
+  signal?: AbortSignal): Promise<DecodedReaderChapter> {
+  const html = await requestSourceText(tianyaChapterUrl(rawBookId, rawChapterId), signal, 25000, {}, '下载已取消');
+  const result = parseTianyaChapter(html, title);
+  if (/[\uE000-\uF8FF\uFFFD]/.test(result.text)) throw new Error('正文包含未知字符，已停止保存');
+  return result;
+}
+
+async function chapterBiquge5(rawBookId: string, rawChapterId: string, title: string,
+  signal?: AbortSignal): Promise<DecodedReaderChapter> {
+  let url: string | undefined = biqugeChapterUrl(rawBookId, rawChapterId);
+  const seen = new Set<string>();
+  const texts: string[] = [];
+  let firstTitle = '';
+  while (url) {
+    if (seen.has(url) || seen.size >= 50) throw new Error('正文分页重复或过多，已停止保存');
+    seen.add(url);
+    const html = await requestSourceText(url, signal, 25000, {}, '下载已取消');
+    const parsed = parseBiqugeChapter(html, rawBookId, rawChapterId, title);
+    if (!firstTitle) firstTitle = parsed.title;
+    else if (parsed.title !== firstTitle) throw new Error('正文分页标题不一致，已停止保存');
+    texts.push(parsed.text);
+    url = parsed.nextPageUrl;
+  }
+  return { title: firstTitle, text: texts.join('\n\n') };
+}
+
+const sourceRules: NativeSourceRule[] = [
+  { ...nativeSiteRules.fsshu, search: fsshuSearch, catalog: fsshuCatalog, chapter: fsshuChapter },
+  { ...nativeSiteRules.biquge345, search: biquge345Search, catalog: biquge345Catalog, chapter: biquge345Chapter },
+  { ...nativeSiteRules.ixdzs8, search: ixdzs8Search, catalog: ixdzs8Catalog, chapter: ixdzs8Chapter },
+  { ...nativeSiteRules.biquge5, resolveBookId: biqugeBookIdFromUrl, search: searchBiquge5,
+    catalog: catalogBiquge5, chapter: chapterBiquge5 },
+  { ...nativeSiteRules.tianyabooks, resolveBookId: tianyaBookIdFromUrl, search: searchTianya,
+    catalog: catalogTianya, chapter: chapterTianya },
+  { ...nativeSiteRules.aaatxt, search: aaatxtSearch, catalog: aaatxtCatalog, chapter: aaatxtChapter },
+];
+const sourceEngine = createNativeSourceEngine(sourceRules);
+export const nativeSourceList: RemoteSource[] = sourceEngine.sourceList;
+
+async function searchSource(keyword: string, source: string, signal?: AbortSignal): Promise<RemoteBook[]> {
+  return sourceEngine.search(source, keyword, signal);
 }
 
 function abortError(): Error { return new Error('搜索已取消'); }
@@ -160,33 +214,7 @@ export async function nativeSearchBooks(keyword: string, source = 'all', onWarni
 }
 
 async function fetchCatalog(site: string, raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
-  if (site === 'fsshu') return fsshuCatalog(raw, signal);
-  if (site === 'biquge345') return biquge345Catalog(raw, signal);
-  if (site === 'ixdzs8') return ixdzs8Catalog(raw, signal);
-  if (site === 'aaatxt') return aaatxtCatalog(raw, signal);
-  const sourceName = nativeSourceList.find((item) => item.id === site)!.name;
-  if (site === 'tianyabooks') {
-    const parsed = parseTianyaCatalog(await nativeRequestText(tianyaBookUrl(raw), signal), raw);
-    return { title: parsed.title, sourceId: site, sourceName,
-      chapters: parsed.chapters.map((chapter) => ({ id: sourceRef(site, chapter.rawId), title: chapter.title })) };
-  }
-  if (site !== 'biquge5') throw new Error('此来源尚未支持手机目录');
-  const first = parseBiqugeCatalog(await nativeRequestText(biqugeBookUrl(raw), signal), raw);
-  const chapters = new Map(first.chapters.map((item) => [item.rawId, item]));
-  const pending = [...first.pageUrls];
-  const seen = new Set([biqugeBookUrl(raw)]);
-  while (pending.length) {
-    const url = pending.shift()!;
-    if (seen.has(url)) continue;
-    if (seen.size >= 200) throw new Error('目录分页过多，已停止读取');
-    seen.add(url);
-    const parsed = parseBiqugeCatalog(await nativeRequestText(url, signal), raw);
-    if (parsed.title !== first.title) throw new Error('目录分页书名不一致，已停止读取');
-    parsed.chapters.forEach((item) => chapters.set(item.rawId, item));
-    pending.push(...parsed.pageUrls.filter((page) => !seen.has(page)));
-  }
-  return { title: first.title, sourceId: site, sourceName,
-    chapters: [...chapters.values()].map((chapter) => ({ id: sourceRef(site, chapter.rawId), title: chapter.title })) };
+  return sourceEngine.catalog(site, raw, signal);
 }
 
 export async function nativeBookCatalog(bookId: string, signal?: AbortSignal): Promise<RemoteCatalog> {
@@ -211,28 +239,6 @@ export async function nativeReaderChapter(bookId: string, chapterId: string, tit
   const item = catalog.chapters.find((entry) => entry.id === chapterId);
   if (!item) throw new Error('请求的章节不属于此小说，已停止下载');
   if (item.accessible === false) throw new Error('此章节需要登录或购买，请调整下载范围');
-  if (book.site === 'fsshu') return fsshuChapter(book.raw, chapter.raw, item.title, signal);
-  if (book.site === 'biquge345') return biquge345Chapter(book.raw, chapter.raw, item.title, signal);
-  if (book.site === 'ixdzs8') return ixdzs8Chapter(book.raw, chapter.raw, title, signal);
-  if (book.site === 'aaatxt') return aaatxtChapter(book.raw, chapter.raw, title, signal);
-  if (book.site === 'tianyabooks') {
-    const result = parseTianyaChapter(await nativeRequestText(tianyaChapterUrl(book.raw, chapter.raw), signal), title);
-    if (/[\uE000-\uF8FF\uFFFD]/.test(result.text)) throw new Error('正文包含未知字符，已停止保存');
-    return result;
-  }
-  if (book.site !== 'biquge5') throw new Error('此来源尚未支持手机正文');
-  let url: string | undefined = biqugeChapterUrl(book.raw, chapter.raw);
-  const seen = new Set<string>();
-  const texts: string[] = [];
-  let firstTitle = '';
-  while (url) {
-    if (seen.has(url) || seen.size >= 50) throw new Error('正文分页重复或过多，已停止保存');
-    seen.add(url);
-    const parsed = parseBiqugeChapter(await nativeRequestText(url, signal), book.raw, chapter.raw, title);
-    if (!firstTitle) firstTitle = parsed.title;
-    else if (parsed.title !== firstTitle) throw new Error('正文分页标题不一致，已停止保存');
-    texts.push(parsed.text);
-    url = parsed.nextPageUrl;
-  }
-  return { title: firstTitle, text: texts.join('\n\n') };
+  const sourceTitle = book.site === 'fsshu' || book.site === 'biquge345' ? item.title : title;
+  return sourceEngine.chapter(book.site, book.raw, chapter.raw, sourceTitle, signal);
 }

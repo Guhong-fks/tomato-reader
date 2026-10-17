@@ -1,10 +1,15 @@
 import { parseHtml, elements, textContent, paragraphText, type HtmlNode } from './htmlTree';
+import { createSiteEngine } from './nativeSourceEngine';
+import { nativeSiteRules } from './nativeSourceRules';
 
 export type TianyaIndexEntry = { rawId: string; title: string; author: string };
 export type TianyaChapterEntry = { rawId: string; title: string };
 export type TianyaCatalog = { title: string; chapters: TianyaChapterEntry[] };
 export type TianyaChapter = { title: string; text: string };
 
+const SITE_RULE = nativeSiteRules.tianyabooks;
+const SITE = createSiteEngine(SITE_RULE);
+const ORIGIN = SITE_RULE.origin;
 const DROP_TEXT_TAGS = new Set(['script', 'style', 'noscript', 'svg']);
 const NAV_TAGS = new Set(['nav', 'header', 'footer', 'aside', 'dl', 'form', 'button']);
 
@@ -24,33 +29,25 @@ function parseRawBookId(rawBookId: string): [string, string] | undefined {
 }
 
 function normalizeTianyaHref(href: string, basePath: string): URL | undefined {
-  if (!href || href.trim() !== href || href.startsWith('//') || /[\\\u0000-\u001f]/.test(href)) return undefined;
-  try {
-    const url = new URL(href, `https://www.tianyabooks.com${basePath}`);
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !['tianyabooks.com', 'www.tianyabooks.com'].includes(url.hostname.toLowerCase()) || url.username || url.password || url.port) return undefined;
-    return url;
-  } catch { return undefined; }
+  return SITE.strictUrl(href, `${ORIGIN}${basePath}`, { rejectQuery: false, rejectHash: false });
 }
 
 export function tianyaBookIdFromUrl(input: string): string | undefined {
-  if (typeof input !== 'string' || input.trim() !== input) return undefined;
-  try {
-    const url = new URL(input);
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !['tianyabooks.com', 'www.tianyabooks.com'].includes(url.hostname.toLowerCase()) || url.username || url.password || url.port || url.search || url.hash) return undefined;
-    return bookIdFromPath(url.pathname);
-  } catch { return undefined; }
+  try { new URL(input); } catch { return undefined; }
+  const url = SITE.strictUrl(input, ORIGIN);
+  return url ? bookIdFromPath(url.pathname) : undefined;
 }
 
 export function tianyaBookUrl(rawId: string): string {
   const parts = parseRawBookId(rawId);
   if (!parts) throw new TypeError('无效的天涯书库书籍 ID');
-  return `https://www.tianyabooks.com/${parts[0]}/${parts[1]}/`;
+  return SITE.bookUrl(rawId);
 }
 
 export function tianyaChapterUrl(rawBookId: string, rawChapterId: string): string {
   const parts = parseRawBookId(rawBookId);
   if (!parts || !/^[A-Za-z0-9_]+$/.test(rawChapterId)) throw new TypeError('无效的天涯书库章节 ID');
-  return `https://www.tianyabooks.com/${parts[0]}/${parts[1]}/${rawChapterId}.html`;
+  return `${ORIGIN}/${parts[0]}/${parts[1]}/${rawChapterId}.html`;
 }
 
 export function parseTianyaIndex(html: string): TianyaIndexEntry[] {
@@ -85,7 +82,7 @@ export function parseTianyaIndexPages(html: string): string[] {
     for (const anchor of elements(pagelist, (node) => node.tag === 'a')) {
       const url = normalizeTianyaHref(anchor.attrs.href ?? '', '/cn/');
       if (!url || url.search || url.hash || !/^\/cn\/(?:[2-9]|10)\.html$/.test(url.pathname)) continue;
-      const canonical = `https://www.tianyabooks.com${url.pathname}`;
+      const canonical = `${ORIGIN}${url.pathname}`;
       if (seen.has(canonical)) continue;
       seen.add(canonical);
       pages.push(canonical);

@@ -1,33 +1,23 @@
-import { nativeRequestText } from './nativeHttp';
 import { elements, parseHtml, paragraphText, textContent, type HtmlNode } from './htmlTree';
 import { sourceRef } from './sourceIdentity';
 import type { RemoteBook, RemoteCatalog } from './tomatoApi';
 import type { DecodedReaderChapter } from './readerContent';
+import { createSiteEngine } from './nativeSourceEngine';
+import { nativeSiteRules } from './nativeSourceRules';
 
-const BASE = 'https://www.xbiquge345.com';
-const SITE = 'biquge345';
-const NAME = '笔趣阁345';
-const DIGITS = /^[0-9]{1,12}$/;
+const SITE_RULE = nativeSiteRules.biquge345;
+const ENGINE = createSiteEngine(SITE_RULE);
+const BASE = SITE_RULE.origin;
+const SITE = SITE_RULE.id;
+const NAME = SITE_RULE.name;
 const DAMAGED = /[\uFFFD\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 const cls = (node: HtmlNode, name: string) => (node.attrs.class ?? '').split(/\s+/).includes(name);
-const check = (signal?: AbortSignal) => { if (signal?.aborted) throw new Error('请求已取消'); };
-
-function safeUrl(input: string, base = BASE): URL | undefined {
-  try {
-    const url = new URL(input, base);
-    if (!['http:', 'https:'].includes(url.protocol) || !['xbiquge345.com', 'www.xbiquge345.com'].includes(url.hostname)
-      || url.username || url.password || url.port || url.search || url.hash) return;
-    return url;
-  } catch { return; }
-}
+const check = ENGINE.check;
+const safeUrl = ENGINE.strictUrl;
+const bookUrl = ENGINE.bookUrl;
 export function biquge345BookIdFromUrl(input: string): string | undefined {
-  const url = safeUrl(input);
-  return url ? /^\/(?:book|shu)\/([0-9]{1,12})\/$/.exec(url.pathname)?.[1] : undefined;
-}
-function bookUrl(raw: string): string {
-  if (!DIGITS.test(raw)) throw new Error('笔趣阁345书籍 ID 无效');
-  return `${BASE}/book/${raw}/`;
+  return ENGINE.bookIdFromUrl(input, BASE);
 }
 function chapterPath(href: string, base = BASE) {
   const url = safeUrl(href, base);
@@ -62,11 +52,10 @@ export function parseBiquge345Search(html: string): RemoteBook[] {
 export async function biquge345Search(keyword: string, signal?: AbortSignal): Promise<RemoteBook[]> {
   check(signal);
   if (!keyword.trim()) return [];
-  const html = await nativeRequestText(`${BASE}/s.php`, signal, 15000, {
+  const html = await ENGINE.requestText(`${BASE}/s.php`, signal, 15000, {
     method: 'POST', body: `type=articlename&s=${encodeURIComponent(keyword.trim())}&submit=`, credentials: 'include',
     headers: { Referer: `${BASE}/`, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
   });
-  check(signal);
   return parseBiquge345Search(html);
 }
 
@@ -114,8 +103,8 @@ export function parseBiquge345Catalog(raw: string, html: string): RemoteCatalog 
 }
 export async function biquge345Catalog(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
   check(signal);
-  const html = await nativeRequestText(bookUrl(raw), signal, 25000, { credentials: 'include' });
-  check(signal); return parseBiquge345Catalog(raw, html);
+  const html = await ENGINE.requestText(bookUrl(raw), signal, 25000, { credentials: 'include' });
+  return parseBiquge345Catalog(raw, html);
 }
 
 export function parseBiquge345Chapter(raw: string, chapter: string, page: number, html: string, expectedTitle: string)
@@ -172,8 +161,7 @@ export async function biquge345Chapter(raw: string, chapterRaw: string, expected
   for (let page = 1; url; page += 1) {
     check(signal);
     if (page > 50) throw new Error('笔趣阁345正文分页过多');
-    const html = await nativeRequestText(url, signal, 25000, { credentials: 'include', headers: { Referer: bookUrl(raw) } });
-    check(signal);
+    const html = await ENGINE.requestText(url, signal, 25000, { credentials: 'include', headers: { Referer: bookUrl(raw) } });
     const parsed = parseBiquge345Chapter(raw, match[2], page, html, expectedTitle);
     if (parsed.totalPages !== undefined) {
       if (totalPages !== undefined && totalPages !== parsed.totalPages) throw new Error('笔趣阁345正文各页总页数不一致');

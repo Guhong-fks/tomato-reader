@@ -1,35 +1,26 @@
-import { nativeRequestText } from './nativeHttp';
 import { elements, parseHtml, paragraphText, textContent, type HtmlNode } from './htmlTree';
 import { sourceRef } from './sourceIdentity';
 import type { RemoteBook, RemoteCatalog } from './tomatoApi';
 import type { DecodedReaderChapter } from './readerContent';
+import { createSiteEngine } from './nativeSourceEngine';
+import { nativeSiteRules } from './nativeSourceRules';
 
-const BASE = 'https://www.fsshu.com';
-const SOURCE = 'fsshu';
-const NAME = '笔趣阁（fsshu）';
-const BOOK_ID = /^[0-9]{1,12}_[0-9]{1,12}$/;
+const SITE_RULE = nativeSiteRules.fsshu;
+const SITE = createSiteEngine(SITE_RULE);
+const BASE = SITE_RULE.origin;
+const SOURCE = SITE_RULE.id;
+const NAME = SITE_RULE.name;
 const CHAPTER_ID = /^c[0-9]{1,14}$/;
 const DAMAGED = /[\uE000-\uF8FF\uFFFD\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 const clean = (value: string) => value.replace(/[\s\u00a0]+/g, ' ').trim();
 const hasClass = (node: HtmlNode, name: string) => (node.attrs.class ?? '').split(/\s+/).includes(name);
 
-function check(signal?: AbortSignal) { if (signal?.aborted) throw new Error('请求已取消'); }
-function validBook(raw: string) { return BOOK_ID.test(raw); }
-function bookUrl(raw: string) {
-  if (!validBook(raw)) throw new Error('笔趣阁（fsshu）书籍 ID 无效');
-  return `${BASE}/biquge/${raw}/`;
-}
-function strictUrl(value: string, base = BASE): URL | undefined {
-  try {
-    const url = new URL(value, base);
-    if (!['http:', 'https:'].includes(url.protocol) || url.hostname !== 'www.fsshu.com' || url.username
-      || url.password || url.port || url.search || url.hash) return;
-    return url;
-  } catch { return; }
-}
+const check = SITE.check;
+const validBook = SITE.validBookId;
+const bookUrl = SITE.bookUrl;
+const strictUrl = SITE.strictUrl;
 export function fsshuBookIdFromUrl(value: string): string | undefined {
-  const url = strictUrl(value);
-  return url && /^\/biquge\/([0-9]{1,12}_[0-9]{1,12})\/$/.exec(url.pathname)?.[1];
+  return SITE.bookIdFromUrl(value, BASE);
 }
 function coverUrl(value: string): string {
   const url = strictUrl(value);
@@ -66,8 +57,7 @@ export async function fsshuSearch(keyword: string, signal?: AbortSignal): Promis
   check(signal);
   if (!keyword.trim()) return [];
   const url = `${BASE}/search.php?q=${encodeURIComponent(keyword.trim())}`;
-  const html = await nativeRequestText(url, signal);
-  check(signal);
+  const html = await SITE.requestText(url, signal);
   return parseFsshuSearch(html);
 }
 
@@ -155,8 +145,7 @@ export function parseFsshuCatalog(raw: string, htmlPages: string[]): RemoteCatal
 export async function fsshuCatalog(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
   const firstUrl = bookUrl(raw);
   check(signal);
-  const firstHtml = await nativeRequestText(firstUrl, signal);
-  check(signal);
+  const firstHtml = await SITE.requestText(firstUrl, signal);
   const first = parseFsshuCatalogPage(raw, firstHtml);
   const pageNumbers = [...new Set(first.pages)].sort((a, b) => a - b);
   if (pageNumbers.length && (pageNumbers[0] !== 1 || pageNumbers.some((n, i) => n !== i + 1) || pageNumbers.length > 50)) {
@@ -164,10 +153,8 @@ export async function fsshuCatalog(raw: string, signal?: AbortSignal): Promise<R
   }
   const htmlPages = [firstHtml];
   for (let page = 2; page <= pageNumbers.length; page += 1) {
-    check(signal);
     const url = `${BASE}/biquge/${raw}/index_${page}.html`;
-    const html = await nativeRequestText(url, signal);
-    check(signal);
+    const html = await SITE.requestText(url, signal);
     htmlPages.push(html);
   }
   return parseFsshuCatalog(raw, htmlPages);
@@ -209,7 +196,6 @@ export async function fsshuChapter(rawBookId: string, rawChapterId: string, fall
   const chapter = rawChapterId.slice(rawBookId.length + 1);
   const url = `${bookUrl(rawBookId)}${chapter}.html`;
   check(signal);
-  const html = await nativeRequestText(url, signal);
-  check(signal);
+  const html = await SITE.requestText(url, signal);
   return parseFsshuChapter(html, fallbackTitle, rawBookId, chapter);
 }

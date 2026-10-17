@@ -1,7 +1,10 @@
 import { elements, HtmlNode, parseHtml, textContent } from './htmlTree';
+import { createSiteEngine } from './nativeSourceEngine';
+import { nativeSiteRules } from './nativeSourceRules';
 
-const ORIGIN = 'https://www.biquge5.com';
-const BOOK_ID = /^\d+_\d+$/;
+const SITE_RULE = nativeSiteRules.biquge5;
+const SITE = createSiteEngine(SITE_RULE);
+const ORIGIN = SITE_RULE.origin;
 const CHAPTER_ID = /^\d+$/;
 
 export type BiqugeSearchResult = {
@@ -26,35 +29,22 @@ function clean(value: string): string {
 }
 
 function validBookId(value: string): boolean {
-  return BOOK_ID.test(value);
+  return SITE.validBookId(value);
 }
 
 function strictSameSiteUrl(href: string, base = ORIGIN): URL | undefined {
-  try {
-    const url = new URL(href, base);
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || url.port ||
-      (url.hostname !== 'biquge5.com' && url.hostname !== 'www.biquge5.com') || url.search || url.hash) return undefined;
-    return url;
-  } catch {
-    return undefined;
-  }
+  return SITE.strictUrl(href, base);
 }
 
 export function biqugeBookIdFromUrl(value: string): string | undefined {
   if (/\/(?:\.|%2e){1,2}(?:\/|$)/i.test(value)) return undefined;
   const authority = value.match(/^[a-z][a-z\d+.-]*:\/\/([^/?#]*)/i)?.[1];
   if (!authority || authority.slice(authority.lastIndexOf('@') + 1).includes(':')) return undefined;
-  let url: URL;
-  try { url = new URL(value); } catch { return undefined; }
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || url.port ||
-    (url.hostname !== 'biquge5.com' && url.hostname !== 'www.biquge5.com') || url.search || url.hash) return undefined;
-  const match = url.pathname.match(/^\/(\d+_\d+)(?:\/|\/index_\d+\.html)?$/);
-  return match?.[1];
+  return SITE.bookIdFromUrl(value);
 }
 
 export function biqugeBookUrl(rawId: string): string {
-  if (!validBookId(rawId)) throw new Error('笔趣阁书籍 ID 无效');
-  return `${ORIGIN}/${rawId}/`;
+  return SITE.bookUrl(rawId);
 }
 
 export function biqugeChapterUrl(rawBookId: string, rawChapterId: string): string {

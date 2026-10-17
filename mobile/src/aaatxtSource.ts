@@ -1,34 +1,28 @@
 import { GBK_TABLE } from './gbkTable';
-import { nativeRequestText } from './nativeHttp';
 import { elements, parseHtml, paragraphText, textContent, type HtmlNode } from './htmlTree';
 import { sourceRef } from './sourceIdentity';
 import type { RemoteBook, RemoteCatalog } from './tomatoApi';
 import type { DecodedReaderChapter } from './readerContent';
+import { createSiteEngine } from './nativeSourceEngine';
+import { nativeSiteRules } from './nativeSourceRules';
 
-const BASE = 'http://www.aaatxt.com';
-const HOSTS = new Set(['aaatxt.com', 'www.aaatxt.com']);
-const BOOK_ID = /^[0-9]{1,12}$/;
+const SITE_RULE = nativeSiteRules.aaatxt;
+const ENGINE = createSiteEngine(SITE_RULE);
+const BASE = SITE_RULE.origin;
 const CHAPTER_ID = /^([0-9]{1,12})_([0-9]{1,12})$/;
 
-function id(value: string): boolean { return BOOK_ID.test(value); }
 function safeUrl(href: string, base: string): URL | undefined {
-  if (!href || href.trim() !== href || href.startsWith('//') || /[\\\u0000-\u001f]/.test(href)) return;
-  try {
-    const url = new URL(href, base);
-    if (!['http:', 'https:'].includes(url.protocol) || !HOSTS.has(url.hostname.toLowerCase()) || url.username || url.password || url.port) return;
-    return url;
-  } catch { return; }
+  return ENGINE.strictUrl(href, base);
 }
 function bookIdAtPath(path: string): string | undefined { return /^\/shu\/(\d{1,12})\.html$/.exec(path)?.[1]; }
 function chapterAtPath(path: string): string | undefined { return /^\/yuedu\/(\d{1,12}_\d{1,12})\.html$/.exec(path)?.[1]; }
-function bookRef(raw: string): string { if (!id(raw)) throw new TypeError('3A电子书书籍 ID 无效'); return sourceRef('aaatxt', raw); }
+function bookRef(raw: string): string { if (!ENGINE.validBookId(raw)) throw new TypeError('3A电子书籍 ID 无效'); return sourceRef('aaatxt', raw); }
 function chapterRefValue(rawBook: string, rawChapter: string): string {
-  if (!id(rawBook) || !CHAPTER_ID.test(rawChapter) || rawChapter.split('_')[0] !== rawBook) throw new TypeError('3A电子书章节 ID 与书籍不匹配');
+  if (!ENGINE.validBookId(rawBook) || !CHAPTER_ID.test(rawChapter) || rawChapter.split('_')[0] !== rawBook) throw new TypeError('3A电子书章节 ID 与书籍不匹配');
   return sourceRef('aaatxt', `${rawBook}_${rawChapter.split('_')[1]}`);
 }
 export function aaatxtBookIdFromUrl(input: string): string | undefined {
-  if (typeof input !== 'string' || input.trim() !== input) return;
-  try { const url = new URL(input); if (!['http:', 'https:'].includes(url.protocol) || !HOSTS.has(url.hostname.toLowerCase()) || url.username || url.password || url.port || url.search || url.hash) return; return bookIdAtPath(url.pathname); } catch { return; }
+  return ENGINE.bookIdFromUrl(input);
 }
 function percentByte(byte: number): string { return `%${byte.toString(16).toUpperCase().padStart(2, '0')}`; }
 export function encodeAaatxtKeyword(value: string): string {
@@ -52,11 +46,11 @@ function getGbkReverse(): Map<string, number> {
 }
 function cls(node: HtmlNode): string { return (node.attrs.class ?? '').toLowerCase(); }
 export async function aaatxtSearch(keyword: string, signal?: AbortSignal): Promise<RemoteBook[]> {
-  if (signal?.aborted) throw new Error('搜索已取消');
+  ENGINE.check(signal, '搜索已取消');
   const q = encodeAaatxtKeyword(keyword.trim());
   if (!q) return [];
-  const html = await nativeRequestText(`${BASE}/search.php?keyword=${q}&submit=%CB%D1%20%CB%F7`, signal);
-  if (signal?.aborted) throw new Error('搜索已取消');
+  const html = await ENGINE.requestText(`${BASE}/search.php?keyword=${q}&submit=%CB%D1%20%CB%F7`, signal,
+    25000, {}, '搜索已取消');
   const root = parseHtml(html);
   const lists = elements(root, (n) => n.tag === 'div' && /(?:^|\s)sortlist(?:\s|$)/.test(cls(n)));
   if (!lists.length || !elements(lists[0], (n) => n.tag === 'ul' && /(?:^|\s)listtitle(?:\s|$)/.test(cls(n))).length) throw new Error('3A电子书搜索页无效或需要验证');
@@ -77,9 +71,8 @@ export async function aaatxtSearch(keyword: string, signal?: AbortSignal): Promi
 }
 
 export async function aaatxtCatalog(rawBookId: string, signal?: AbortSignal): Promise<RemoteCatalog> {
-  if (!id(rawBookId)) throw new TypeError('3A电子书书籍 ID 无效');
-  const html = await nativeRequestText(`${BASE}/shu/${rawBookId}.html`, signal);
-  if (signal?.aborted) throw new Error('下载已取消');
+  if (!ENGINE.validBookId(rawBookId)) throw new TypeError('3A电子书书籍 ID 无效');
+  const html = await ENGINE.requestText(`${BASE}/shu/${rawBookId}.html`, signal, 25000, {}, '下载已取消');
   const root = parseHtml(html);
   const titleNode = elements(root, (n) => n.tag === 'p' && /(?:^|\s)bookname(?:\s|$)/.test(cls(n)))[0];
   const list = elements(root, (n) => n.tag === 'div' && /(?:^|\s)booklist(?:\s|$)/.test(cls(n)))[0];
@@ -101,9 +94,9 @@ export async function aaatxtCatalog(rawBookId: string, signal?: AbortSignal): Pr
 }
 
 export async function aaatxtChapter(rawBookId: string, rawChapterId: string, fallbackTitle: string, signal?: AbortSignal): Promise<DecodedReaderChapter> {
-  if (!id(rawBookId) || !CHAPTER_ID.test(rawChapterId) || rawChapterId.split('_')[0] !== rawBookId) throw new TypeError('3A电子书章节 ID 与书籍不匹配');
-  const html = await nativeRequestText(`${BASE}/yuedu/${rawChapterId}.html`, signal, 25000, { headers: { Referer: `${BASE}/shu/${rawBookId}.html` } });
-  if (signal?.aborted) throw new Error('下载已取消');
+  if (!ENGINE.validBookId(rawBookId) || !CHAPTER_ID.test(rawChapterId) || rawChapterId.split('_')[0] !== rawBookId) throw new TypeError('3A电子书章节 ID 与书籍不匹配');
+  const html = await ENGINE.requestText(`${BASE}/yuedu/${rawChapterId}.html`, signal, 25000,
+    { headers: { Referer: `${BASE}/shu/${rawBookId}.html` } }, '下载已取消');
   const root = parseHtml(html);
   const container = elements(root, (n) => n.tag === 'div' && n.attrs.id === 'content' && /(?:^|\s)mc(?:\s|$)/.test(cls(n)))[0];
   const article = container && elements(container, (n) => n.tag === 'article')[0];

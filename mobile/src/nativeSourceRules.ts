@@ -1,0 +1,52 @@
+import type { NativeSiteRule } from './nativeSourceEngine';
+
+export const nativeSiteRules = {
+  fsshu: {
+    id: 'fsshu', name: '笔趣阁（fsshu）', origin: 'https://www.fsshu.com', hosts: ['www.fsshu.com'],
+    bookIdPattern: /^[0-9]{1,12}_[0-9]{1,12}$/,
+    bookPathPattern: /^\/biquge\/([0-9]{1,12}_[0-9]{1,12})\/$/,
+    bookPath: (raw: string) => `/biquge/${raw}/`, invalidBookIdMessage: '笔趣阁（fsshu）书籍 ID 无效',
+  },
+  biquge345: {
+    id: 'biquge345', name: '笔趣阁345', origin: 'https://www.xbiquge345.com',
+    hosts: ['xbiquge345.com', 'www.xbiquge345.com'], bookIdPattern: /^[0-9]{1,12}$/,
+    bookPathPattern: /^\/(?:book|shu)\/([0-9]{1,12})\/$/,
+    bookPath: (raw: string) => `/book/${raw}/`, invalidBookIdMessage: '笔趣阁345书籍 ID 无效',
+  },
+  ixdzs8: {
+    id: 'ixdzs8', name: '爱下电子书', origin: 'https://ixdzs8.com', hosts: ['ixdzs8.com'],
+    bookIdPattern: /^[0-9]{1,12}$/,
+    bookPathPattern: /^\/read\/([0-9]{1,12})\/$/,
+    bookPath: (raw: string) => `/read/${raw}/`, invalidBookIdMessage: '爱下电子书书籍 ID 无效',
+  },
+  biquge5: {
+    id: 'biquge5', name: '笔趣阁5', origin: 'https://www.biquge5.com',
+    hosts: ['biquge5.com', 'www.biquge5.com'], bookIdPattern: /^\d+_\d+$/,
+    bookPathPattern: /^\/(\d+_\d+)(?:\/|\/index_\d+\.html)$/,
+    bookPath: (raw: string) => `/${raw}/`, invalidBookIdMessage: '笔趣阁书籍 ID 无效',
+    includeResourceUrl: false,
+    urlPolicy: { rejectDotSegments: true, rejectExplicitPort: true },
+  },
+  tianyabooks: {
+    id: 'tianyabooks', name: '天涯书库（华文文学索引）', origin: 'https://www.tianyabooks.com',
+    hosts: ['tianyabooks.com', 'www.tianyabooks.com'], bookIdPattern: /^[A-Za-z0-9_]+-[A-Za-z0-9_]+$/,
+    bookPathPattern: /^\/([A-Za-z0-9_]+)\/([A-Za-z0-9_]+)\/$/,
+    bookPath: (raw: string) => {
+      const split = raw.indexOf('-');
+      return `/${raw.slice(0, split)}/${raw.slice(split + 1)}/`;
+    },
+    invalidBookIdMessage: '无效的天涯书库书籍 ID',
+    includeResourceUrl: false,
+    urlPolicy: { rejectProtocolRelative: true, rejectWhitespace: true, rejectBackslashOrControl: true },
+  },
+  aaatxt: {
+    id: 'aaatxt', name: '3A电子书', origin: 'http://www.aaatxt.com',
+    hosts: ['aaatxt.com', 'www.aaatxt.com'], bookIdPattern: /^[0-9]{1,12}$/,
+    bookPathPattern: /^\/shu\/([0-9]{1,12})\.html$/,
+    bookPath: (raw: string) => `/shu/${raw}.html`, invalidBookIdMessage: '3A电子书书籍 ID 无效',
+    urlPolicy: { rejectQuery: false, rejectHash: false, rejectProtocolRelative: true,
+      rejectWhitespace: true, rejectBackslashOrControl: true },
+  },
+} satisfies Record<string, NativeSiteRule>;
+
+export type NativeSiteId = keyof typeof nativeSiteRules;

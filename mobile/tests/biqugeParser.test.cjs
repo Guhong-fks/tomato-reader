@@ -9,18 +9,24 @@ const source = fs.readFileSync(path.join(__dirname, '../src/biqugeParser.ts'), '
 const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
+const helperCache = new Map();
+function loadHelper(name) {
+  if (helperCache.has(name)) return helperCache.get(name).exports;
+  const result = { exports: {} };
+  helperCache.set(name, result);
+  const helperSource = fs.readFileSync(path.join(__dirname, '../src', `${name}.ts`), 'utf8');
+  const helperCode = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  vm.runInNewContext(helperCode, { exports: result.exports, module: result, URL, TypeError, Error, Set, Map, Number, RegExp,
+    require: (id) => id === './nativeHttp' ? { nativeRequestText: async () => { throw new Error('unexpected network'); } }
+      : loadHelper(id.replace(/^\.\//, '')) });
+  return result.exports;
+}
 const loaded = { exports: {} };
 vm.runInNewContext(code, {
   exports: loaded.exports, module: loaded, URL, TypeError, Error, Set, Number, RegExp,
-  require: (id) => {
-    const result = { exports: {} };
-    const helperSource = fs.readFileSync(path.join(__dirname, '../src', `${id}.ts`), 'utf8');
-    const helperCode = ts.transpileModule(helperSource, {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText;
-    vm.runInNewContext(helperCode, { exports: result.exports, module: result, Set, Number, RegExp });
-    return result.exports;
-  },
+  require: (id) => loadHelper(id.replace(/^\.\//, '')),
 });
 const parser = loaded.exports;
 const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
