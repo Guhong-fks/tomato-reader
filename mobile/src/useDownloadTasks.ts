@@ -26,23 +26,31 @@ type NewDownloadTask = Pick<DownloadTask, 'title' | 'officialBookId' | 'chapters
 export function useDownloadTasks(options: UseDownloadTasksOptions) {
   const [downloadTasks, setDownloadTasks] = useState<DownloadTask[]>([]);
   const [downloadProgress, setDownloadProgress] = useState<Record<string, string>>({});
+  const downloadTasksRef = useRef<DownloadTask[]>([]);
+  const pendingDownloadTasks = useRef(new Map<string, DownloadTask>());
   const downloadControllers = useRef(new Map<string, AbortController>());
   const openWhenDownloadCompletes = useRef(new Set<string>());
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const updateDownloadTaskState = useCallback((task: DownloadTask) => {
-    setDownloadTasks((current) => [task, ...current.filter((item) => item.outputBookId !== task.outputBookId)]);
+  const updateDownloadTasks = useCallback((update: DownloadTask[] | ((current: DownloadTask[]) => DownloadTask[])) => {
+    const next = typeof update === 'function' ? update(downloadTasksRef.current) : update;
+    downloadTasksRef.current = next;
+    setDownloadTasks(next);
   }, []);
 
+  const updateDownloadTaskState = useCallback((task: DownloadTask) => {
+    updateDownloadTasks((current) => [task, ...current.filter((item) => item.outputBookId !== task.outputBookId)]);
+  }, [updateDownloadTasks]);
+
   const removeDownloadTaskState = useCallback((taskId: string) => {
-    setDownloadTasks((current) => current.filter((task) => task.outputBookId !== taskId));
+    updateDownloadTasks((current) => current.filter((task) => task.outputBookId !== taskId));
     setDownloadProgress((current) => {
       const next = { ...current };
       delete next[taskId];
       return next;
     });
-  }, []);
+  }, [updateDownloadTasks]);
 
   const restoreTasks = useCallback(async (books: readonly Book[]) => {
     const tasks = await loadDownloadTasks();
@@ -54,8 +62,8 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
         pendingTasks.push(task);
       }
     }
-    setDownloadTasks(pendingTasks);
-  }, []);
+    updateDownloadTasks(pendingTasks);
+  }, [updateDownloadTasks]);
 
   const isTaskActive = useCallback((taskId: string) => downloadControllers.current.has(taskId), []);
 
@@ -115,36 +123,47 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       if (downloadControllers.current.get(task.outputBookId) === controller) {
         downloadControllers.current.delete(task.outputBookId);
       }
-      setDownloadTasks((current) => [...current]);
+      updateDownloadTasks((current) => [...current]);
       setDownloadProgress((current) => {
         const next = { ...current };
         delete next[task.outputBookId];
         return next;
       });
     }
-  }, [removeDownloadTaskState, updateDownloadTaskState]);
+  }, [removeDownloadTaskState, updateDownloadTaskState, updateDownloadTasks]);
 
   const enqueueDownloadTask = useCallback(async (input: NewDownloadTask) => {
+    let pendingTaskId: string | undefined;
     try {
-      const openWhenComplete = downloadControllers.current.size === 0
-        && !downloadTasks.some((item) => item.status === 'running' || item.status === 'queued');
+      const scheduledTasks = [...downloadTasksRef.current, ...pendingDownloadTasks.current.values()];
+      const runningCount = scheduledTasks.filter((item) => item.status === 'running').length;
+      const hasQueuedTasks = scheduledTasks.some((item) => item.status === 'queued');
+      const openWhenComplete = !scheduledTasks.some((item) => item.status === 'running' || item.status === 'queued');
       const task: DownloadTask = {
         version: 1,
         outputBookId: createLocalId(),
         ...input,
-        status: downloadControllers.current.size < MAX_CONCURRENT_DOWNLOAD_TASKS ? 'running' : 'queued',
+        status: runningCount < MAX_CONCURRENT_DOWNLOAD_TASKS && !hasQueuedTasks ? 'running' : 'queued',
         lastError: '',
       };
+      pendingTaskId = task.outputBookId;
+      pendingDownloadTasks.current.set(task.outputBookId, task);
       await persistDownloadTask(task);
+      pendingDownloadTasks.current.delete(task.outputBookId);
+      pendingTaskId = undefined;
       updateDownloadTaskState(task);
       if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
       if (task.status === 'running') void runDownloadTask(task, openWhenComplete);
       return true;
     } catch (error) {
+      if (pendingTaskId) {
+        pendingDownloadTasks.current.delete(pendingTaskId);
+        updateDownloadTasks((current) => [...current]);
+      }
       optionsRef.current.setNetworkImportError(`无法保存下载任务：${message(error)}`);
       return false;
     }
-  }, [downloadTasks, runDownloadTask, updateDownloadTaskState]);
+  }, [runDownloadTask, updateDownloadTaskState, updateDownloadTasks]);
 
   const pauseDownloadTask = useCallback(async (task: DownloadTask) => {
     const controller = downloadControllers.current.get(task.outputBookId);
