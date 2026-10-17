@@ -37,7 +37,8 @@ function render(node) {
   if (typeof node.type === 'function') return render(node.type(node.props));
   if (node.type === 'FlatList' && typeof node.props.renderItem === 'function') {
     const items = (node.props.data || []).map((item, index) => render(node.props.renderItem({ item, index })));
-    node.children = [...(node.children || []).map(render), ...items];
+    const header = node.props.ListHeaderComponent ? render(node.props.ListHeaderComponent) : null;
+    node.children = [...(header ? [header] : []), ...(node.children || []).map(render), ...items];
     return node;
   }
   node.children = (node.children || []).map(render);
@@ -76,7 +77,7 @@ test('search results preserve source labels and source-selection callbacks', () 
     onSelectSource: (book) => selected.push(book),
   }));
   const rendered = nodes(tree);
-  assert.ok(rendered.some((node) => textContent(node) === '找到 1 本书 · 1 个来源结果'));
+  assert.ok(rendered.some((node) => textContent(node) === '找到 1 本书 · 共 1 条匹配结果'));
   const sourceButton = rendered.find((node) => node.type === 'Pressable'
     && node.props.accessibilityLabel === '测试书源 未试读 · 点击检查');
   assert.ok(sourceButton);

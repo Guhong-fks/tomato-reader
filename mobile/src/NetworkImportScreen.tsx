@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Keyboard,
   Modal,
@@ -23,13 +22,11 @@ import ChapterRangeSelector from './ChapterRangeSelector';
 import RemoteSourceDetails from './RemoteSourceDetails';
 import {
   getBookCatalog,
-  getDownloadSources,
   getReaderChapter,
   resolveBookLink,
   searchBooks,
   type RemoteBook,
   type RemoteChapter,
-  type RemoteSource,
   type SourceSearchStatus,
 } from './tomatoApi';
 import { parseNetworkImportInput } from './networkImportInput';
@@ -88,8 +85,6 @@ export default function NetworkImportScreen({
   const [importLinks, setImportLinks] = useState<string[]>([]);
   const importController = useRef<AbortController | null>(null);
   const [remoteBooks, setRemoteBooks] = useState<RemoteBook[]>([]);
-  const [remoteSources, setRemoteSources] = useState<RemoteSource[]>([]);
-  const [sourceScope, setSourceScope] = useState('all');
   const [sourceSearchStatus, setSourceSearchStatus] = useState<SourceSearchStatus[]>([]);
   const [bookAvailability, setBookAvailability] = useState<Record<string, { state: 'catalog' | 'readable' | 'failed'; count?: number; message?: string }>>({});
   const {
@@ -103,31 +98,12 @@ export default function NetworkImportScreen({
     verifyWebPreview,
   } = useWebInspection();
   const [searchWarning, setSearchWarning] = useState('');
-  const [loadingSources, setLoadingSources] = useState(false);
   const [selectedRemote, setSelectedRemote] = useState<RemoteBook | null>(null);
   const [remoteChapters, setRemoteChapters] = useState<RemoteChapter[]>([]);
   const [chapterRangeStart, setChapterRangeStart] = useState('1');
   const [chapterRangeEnd, setChapterRangeEnd] = useState('');
   const [remoteBusy, setRemoteBusy] = useState(false);
   const [remoteError, setRemoteError] = useState('');
-
-  useEffect(() => {
-    if (!visible) return;
-    let active = true;
-    setLoadingSources(true);
-    setRemoteSources([]);
-    setSourceScope('all');
-    getDownloadSources().then((sources) => {
-      if (!active) return;
-      setRemoteSources(sources);
-      setSourceScope('all');
-    }).catch((error: unknown) => {
-      if (active) setRemoteError(`书源加载失败：${message(error)}`);
-    }).finally(() => {
-      if (active) setLoadingSources(false);
-    });
-    return () => { active = false; };
-  }, [visible]);
 
   useEffect(() => {
     setSelectedRemote(null);
@@ -201,7 +177,7 @@ export default function NetworkImportScreen({
   };
 
   const runSearch = async () => {
-    if (remoteBusy || loadingSources) return;
+    if (remoteBusy) return;
     const input = parseNetworkImportInput(remoteQuery);
     if (input.kind === 'error') { setRemoteError(input.message); return; }
     Keyboard.dismiss();
@@ -214,10 +190,6 @@ export default function NetworkImportScreen({
     setRemoteChapters([]);
     if (input.kind === 'links') {
       if (input.links.length > 1) { setImportLinks(input.links); return; }
-      if (sourceScope === 'web') { browseImportLink(input.links[0]); return; }
-    } else if (sourceScope === 'web') {
-      browseImportLink(input.keyword);
-      return;
     }
     const controller = new AbortController();
     importController.current = controller;
@@ -227,7 +199,7 @@ export default function NetworkImportScreen({
         const book = await resolveBookLink(input.links[0]);
         if (!controller.signal.aborted) await openRemoteBook(book);
       } else {
-        const found = await searchBooks(input.keyword, sourceScope || undefined,
+        const found = await searchBooks(input.keyword, undefined,
           (warning) => { if (!controller.signal.aborted) setSearchWarning(warning); }, controller.signal,
           (results, statuses) => {
             if (controller.signal.aborted) return;
@@ -366,76 +338,6 @@ export default function NetworkImportScreen({
           </Pressable> : null}
           {!selectedRemote ? (
             <>
-              <View style={styles.searchIntro}>
-                <Text style={styles.searchIntroTitle}>寻找下一本好书</Text>
-                <Text style={styles.searchIntroCaption}>搜索书名或作者，直接查看书籍与不同来源；确认目录和试读后保存到手机。</Text>
-              </View>
-              <View style={styles.serviceCard}>
-                {remoteSources.length ? (
-                  <>
-                    <Text style={styles.searchIntroCaption}>搜索 {remoteSources.length} 个小说来源 · 同书多源可选择</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                      {[{ id: 'all', name: '聚合找书', searchable: true }, ...remoteSources.filter((source) => source.searchable),
-                        { id: 'web', name: '网页找源', searchable: true }].map((source) => (
-                        <Pressable key={source.id} disabled={remoteBusy}
-                          accessibilityRole="button" accessibilityState={{ selected: sourceScope === source.id }}
-                          onPress={() => { setSourceScope(source.id); setRemoteBooks([]); setSourceSearchStatus([]); setImportLinks([]); setRemoteError(''); setSearchWarning(''); }}
-                          onLongPress={() => { const status = sourceSearchStatus.find((item) => item.id === source.id); if (status?.message) Alert.alert(source.name, status.message); }}
-                          style={[styles.sourceChip, sourceScope === source.id && styles.sourceChipSelected]}>
-                          <Text style={[styles.sourceChipText, sourceScope === source.id && styles.sourceChipTextSelected]}>{source.name}{sourceSearchStatus.find((item) => item.id === source.id)?.state === 'failed' ? ' · 暂不可用'
-                            : sourceSearchStatus.find((item) => item.id === source.id)?.state === 'stopped' ? ' · 已停止' : ''}</Text>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
-                  </>
-                ) : null}
-              </View>
-              <Pressable style={styles.webSearchButton}
-                disabled={remoteBusy || updatingBook} onPress={() => openWebBrowser(remoteQuery)}>
-                <Text style={styles.webSearchText}>网页找源 · 搜不到时补充搜索</Text>
-              </Pressable>
-              <View style={styles.searchRow}>
-                <TextInput
-                  value={remoteQuery}
-                  onChangeText={setRemoteQuery}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  accessibilityLabel="书名作者或目录链接"
-                  onSubmitEditing={() => void runSearch()}
-                  placeholder="目录网址、分享文案或书名"
-                  returnKeyType="search"
-                  style={styles.searchInput}
-                  placeholderTextColor="#b4a79a"
-                />
-                <Pressable style={({ pressed }) => [styles.searchButton, pressed && styles.pressed]} onPress={() => void runSearch()} disabled={remoteBusy || loadingSources}>
-                  <Text style={styles.searchButtonText}>搜索</Text>
-                </Pressable>
-              </View>
-              {importLinks.length > 1 ? <View style={styles.webPreview}>
-                <Text style={styles.searchIntroCaption}>发现 {importLinks.length} 个链接，请选择要打开的资源</Text>
-                <ScrollView style={{ maxHeight: 160 }}>
-                  {importLinks.map((url) => <Pressable key={url} style={styles.remoteChapterRow} onPress={() => browseImportLink(url)}>
-                    <Text style={styles.webSearchText} numberOfLines={2}>{url}</Text>
-                  </Pressable>)}
-                </ScrollView>
-              </View> : null}
-              {!remoteBusy && !remoteBooks.length && !importLinks.length && importedWebBooks.length ? <View style={styles.webPreview}>
-                <Text style={styles.searchIntroCaption}>已导入网页 · 再次打开可检查目录</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  {importedWebBooks.map((book) => <Pressable key={book.id} style={styles.sourceChip} onPress={() => {
-                    try { browseImportLink(splitSourceRef(book.officialBookId!).raw); }
-                    catch (error) { setRemoteError(message(error)); }
-                  }}><Text style={styles.sourceChipText}>{book.title}</Text></Pressable>)}
-                </ScrollView>
-              </View> : null}
-              {networkError || remoteError ? <Text style={styles.error}>{remoteError || networkError}</Text> : null}
-              {searchWarning ? <Text style={styles.searchIntroCaption}>{searchWarning}</Text> : null}
-              {sourceSearchStatus.length ? <Text style={styles.searchIntroCaption}>
-                已完成 {sourceSearchStatus.filter((item) => item.state === 'success' || item.state === 'failed').length}/{sourceSearchStatus.length} 个来源
-                {sourceSearchStatus.some((item) => item.state === 'stopped') ? ` · ${sourceSearchStatus.filter((item) => item.state === 'stopped').length} 个已停止` : ''}
-                {sourceSearchStatus.some((item) => item.state === 'failed') ? ` · ${sourceSearchStatus.filter((item) => item.state === 'failed').length} 个暂不可用（长按来源查看原因）` : ''}
-              </Text> : null}
-              {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 12 }} /> : null}
               <NetworkSearchResults
                 groups={bookGroups}
                 sourceResultCount={remoteBooks.length}
@@ -443,6 +345,60 @@ export default function NetworkImportScreen({
                 error={remoteError}
                 availability={bookAvailability}
                 onSelectSource={(book) => { void openRemoteBook(book); }}
+                header={(
+                  <>
+                    <View style={styles.searchIntro}>
+                      <Text style={styles.searchIntroTitle}>寻找下一本好书</Text>
+                      <Text style={styles.searchIntroCaption}>搜索书名或作者，查看匹配书籍；选择来源后核对目录和试读。</Text>
+                    </View>
+                    <Pressable style={styles.webSearchButton}
+                      disabled={remoteBusy || updatingBook} onPress={() => openWebBrowser(remoteQuery)}>
+                      <Text style={styles.webSearchText}>网页找源 · 搜不到时补充搜索</Text>
+                    </Pressable>
+                    <View style={styles.searchRow}>
+                      <TextInput
+                        value={remoteQuery}
+                        onChangeText={setRemoteQuery}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        accessibilityLabel="书名作者或目录链接"
+                        onSubmitEditing={() => void runSearch()}
+                        placeholder="目录网址、分享文案或书名"
+                        returnKeyType="search"
+                        style={styles.searchInput}
+                        placeholderTextColor="#b4a79a"
+                      />
+                      <Pressable style={({ pressed }) => [styles.searchButton, pressed && styles.pressed]} onPress={() => void runSearch()} disabled={remoteBusy}>
+                        <Text style={styles.searchButtonText}>搜索</Text>
+                      </Pressable>
+                    </View>
+                    {importLinks.length > 1 ? <View style={styles.webPreview}>
+                      <Text style={styles.searchIntroCaption}>发现 {importLinks.length} 个链接，请选择要打开的资源</Text>
+                      <ScrollView style={{ maxHeight: 160 }}>
+                        {importLinks.map((url) => <Pressable key={url} style={styles.remoteChapterRow} onPress={() => browseImportLink(url)}>
+                          <Text style={styles.webSearchText} numberOfLines={2}>{url}</Text>
+                        </Pressable>)}
+                      </ScrollView>
+                    </View> : null}
+                    {!remoteBusy && !remoteBooks.length && !importLinks.length && importedWebBooks.length ? <View style={styles.webPreview}>
+                      <Text style={styles.searchIntroCaption}>已导入网页 · 再次打开可检查目录</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                        {importedWebBooks.map((book) => <Pressable key={book.id} style={styles.sourceChip} onPress={() => {
+                          try { browseImportLink(splitSourceRef(book.officialBookId!).raw); }
+                          catch (error) { setRemoteError(message(error)); }
+                        }}><Text style={styles.sourceChipText}>{book.title}</Text></Pressable>)}
+                      </ScrollView>
+                    </View> : null}
+                    {networkError || remoteError ? <Text style={styles.error}>{remoteError || networkError}</Text> : null}
+                    {searchWarning ? <Text style={styles.searchIntroCaption}>{searchWarning}</Text> : null}
+                    {sourceSearchStatus.length ? <Text style={styles.searchIntroCaption}>
+                      已完成 {sourceSearchStatus.filter((item) => item.state === 'success' || item.state === 'failed').length}/{sourceSearchStatus.length} 个来源
+                      {sourceSearchStatus.some((item) => item.state === 'stopped') ? ` · ${sourceSearchStatus.filter((item) => item.state === 'stopped').length} 个已停止` : ''}
+                      {sourceSearchStatus.some((item) => item.state === 'failed') ? ` · ${sourceSearchStatus.filter((item) => item.state === 'failed').length} 个暂不可用` : ''}
+                    </Text> : null}
+                    {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 12 }} /> : null}
+                  </>
+                )}
               />
             </>
           ) : (
