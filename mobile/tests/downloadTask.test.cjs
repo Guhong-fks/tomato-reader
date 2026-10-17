@@ -3,9 +3,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { DatabaseSync } = require('node:sqlite');
 const ts = require('typescript');
 
-function loadRepository(database) {
+function loadRepository(db) {
+  const adapter = {
+    execAsync: async (sql) => db.exec(sql),
+    getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
+    getFirstAsync: async (sql, ...args) => db.prepare(sql).get(...args) ?? null,
+    runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
+    async withTransactionAsync(action) {
+      db.exec('BEGIN');
+      try { await action(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    async withExclusiveTransactionAsync(action) {
+      return adapter.withTransactionAsync(() => action(adapter));
+    },
+  };
   const sourcePath = path.join(__dirname, '../src/libraryRepository.ts');
   const code = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -15,53 +29,20 @@ function loadRepository(database) {
     exports: result.exports,
     module: result,
     require(id) {
-      if (id === 'expo-sqlite') return { openDatabaseAsync: async () => database };
+      if (id === 'expo-sqlite') return { openDatabaseAsync: async () => adapter };
       return require(id);
     },
-    Date,
-    Error,
-    Number,
-    JSON,
+    Date, Error, Number, JSON, Set, String,
   });
   return result.exports;
 }
 
-test('download task is persisted in SQLite and survives repository reload', async () => {
-  let row = null;
-  const migrations = [];
-  const database = {
-    async execAsync(sql) { migrations.push(sql); },
-    async getAllAsync(sql) {
-      if (sql.includes('table_info(books)')) return [{ name: 'officialBookId' }, { name: 'sourceTitle' }];
-      if (sql.includes('table_info(reader_preferences)')) return [{ name: 'pageTurnMode' }];
-      if (sql.includes('table_info(reading_progress)')) return [{ name: 'textOffset' }];
-      return [];
-    },
-    async getFirstAsync(sql) { return sql.includes('download_tasks') ? row : null; },
-    async runAsync(sql, ...values) {
-      if (sql.includes('INSERT INTO download_tasks')) row = { taskJson: values[0] };
-      if (sql.includes('DELETE FROM download_tasks')) row = null;
-    },
-  };
-  const repository = loadRepository(database);
-  const task = {
-    version: 1,
-    outputBookId: 'stable-task-id',
-    title: '測試長篇',
-    officialBookId: 'tomato~12345',
-    chapters: [{ id: 'tomato~chapter-1', title: '第一章' }, { id: 'tomato~chapter-2', title: '第二章' }],
-    firstChapterNumber: 1,
-    status: 'running',
-    lastError: '',
-  };
-
-  await repository.persistDownloadTask(task);
-  const restored = await repository.loadDownloadTask();
-  assert.deepEqual(JSON.parse(JSON.stringify(restored)), task);
-  assert.ok(migrations.some((sql) => sql.includes('CREATE TABLE IF NOT EXISTS download_tasks')));
-  await repository.clearDownloadTask();
-  assert.equal(await repository.loadDownloadTask(), null);
-});
+async function withLegacyTask(task, run) {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE download_tasks (id INTEGER PRIMARY KEY CHECK(id=1), taskJson TEXT NOT NULL, updatedAt INTEGER NOT NULL)');
+  db.prepare('INSERT INTO download_tasks (id,taskJson,updatedAt) VALUES (1,?,?)').run(JSON.stringify(task), Date.now());
+  try { await run(loadRepository(db), db); } finally { db.close(); }
+}
 
 test('legacy service task restores with its book and chapters safely paused', async () => {
   const legacy = {
@@ -69,61 +50,38 @@ test('legacy service task restores with its book and chapters safely paused', as
     chapters: [{ id: 'chapter-9', title: '第九章', accessible: false }], firstChapterNumber: 9,
     downloaderMode: 'service', serviceUrl: 'http://old-host:5000', status: 'running', lastError: '',
   };
-  const database = {
-    async execAsync() {},
-    async getAllAsync(sql) {
-      if (sql.includes('table_info(books)')) return [{ name: 'officialBookId' }, { name: 'sourceTitle' }];
-      if (sql.includes('table_info(reader_preferences)')) return [{ name: 'pageTurnMode' }];
-      if (sql.includes('table_info(reading_progress)')) return [{ name: 'textOffset' }];
-      return [];
-    },
-    async getFirstAsync(sql) { return sql.includes('download_tasks') ? { taskJson: JSON.stringify(legacy) } : null; },
-    async runAsync() {},
-  };
-  const restored = await loadRepository(database).loadDownloadTask();
-  assert.deepEqual(JSON.parse(JSON.stringify(restored)), {
-    version: 1, outputBookId: 'old-output', title: '旧服务任务', officialBookId: 'tomato~987',
-    chapters: [{ id: 'chapter-9', title: '第九章', accessible: false }], firstChapterNumber: 9,
-    status: 'paused', lastError: '电脑下载服务已停用，此任务已暂停。',
+  await withLegacyTask(legacy, async (repository) => {
+    const [restored] = await repository.loadDownloadTasks();
+    assert.deepEqual(JSON.parse(JSON.stringify(restored)), {
+      version: 1, outputBookId: 'old-output', title: '旧服务任务', officialBookId: 'tomato~987',
+      chapters: [{ id: 'chapter-9', title: '第九章', accessible: false }], firstChapterNumber: 9,
+      status: 'paused', lastError: '电脑下载服务已停用，此任务已暂停。',
+    });
   });
 });
 
-test('legacy native task restores with its original status and without legacy settings fields', async () => {
+test('legacy native task restores its original status and drops retired settings fields', async () => {
   const legacy = {
     version: 1, outputBookId: 'native-output', title: '手机任务', officialBookId: '123',
     chapters: [{ id: 'chapter-1', title: '第一章' }], firstChapterNumber: 1,
     downloaderMode: 'native', serviceUrl: '', status: 'running', lastError: '原有错误',
   };
-  const database = {
-    async execAsync() {},
-    async getAllAsync(sql) {
-      if (sql.includes('table_info(books)')) return [{ name: 'officialBookId' }, { name: 'sourceTitle' }];
-      if (sql.includes('table_info(reader_preferences)')) return [{ name: 'pageTurnMode' }];
-      if (sql.includes('table_info(reading_progress)')) return [{ name: 'textOffset' }];
-      return [];
-    },
-    async getFirstAsync(sql) { return sql.includes('download_tasks') ? { taskJson: JSON.stringify(legacy) } : null; },
-    async runAsync() {},
-  };
-  const restored = await loadRepository(database).loadDownloadTask();
-  assert.deepEqual(JSON.parse(JSON.stringify(restored)), {
-    version: 1, outputBookId: 'native-output', title: '手机任务', officialBookId: '123',
-    chapters: [{ id: 'chapter-1', title: '第一章' }], firstChapterNumber: 1,
-    status: 'running', lastError: '原有错误',
+  await withLegacyTask(legacy, async (repository) => {
+    const [restored] = await repository.loadDownloadTasks();
+    assert.deepEqual(JSON.parse(JSON.stringify(restored)), {
+      version: 1, outputBookId: 'native-output', title: '手机任务', officialBookId: '123',
+      chapters: [{ id: 'chapter-1', title: '第一章' }], firstChapterNumber: 1,
+      status: 'running', lastError: '原有错误',
+    });
   });
 });
 
-test('malformed durable task is rejected so startup can clear it safely', async () => {
-  const database = {
-    async execAsync() {},
-    async getAllAsync(sql) {
-      if (sql.includes('table_info(books)')) return [{ name: 'officialBookId' }, { name: 'sourceTitle' }];
-      if (sql.includes('table_info(reader_preferences)')) return [{ name: 'pageTurnMode' }];
-      if (sql.includes('table_info(reading_progress)')) return [{ name: 'textOffset' }];
-      return [];
-    },
-    async getFirstAsync(sql) { return sql.includes('download_tasks') ? { taskJson: '{"version":99}' } : null; },
-    async runAsync() {},
-  };
-  assert.equal(await loadRepository(database).loadDownloadTask(), null);
+test('malformed durable tasks are rejected and removed without affecting other tasks', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE download_tasks (id INTEGER PRIMARY KEY CHECK(id=1), taskJson TEXT NOT NULL, updatedAt INTEGER NOT NULL)');
+  db.prepare('INSERT INTO download_tasks (id,taskJson,updatedAt) VALUES (1,?,?)').run('{"version":99}', Date.now());
+  const repository = loadRepository(db);
+  assert.deepEqual(JSON.parse(JSON.stringify(await repository.loadDownloadTasks())), []);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM download_tasks').get().count, 0);
+  db.close();
 });

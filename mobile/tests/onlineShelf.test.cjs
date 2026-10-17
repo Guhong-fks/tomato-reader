@@ -17,6 +17,9 @@ function repository(db) {
       db.exec('BEGIN');
       try { await action(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
     },
+    async withExclusiveTransactionAsync(action) {
+      return adapter.withTransactionAsync(() => action(adapter));
+    },
   };
   const loaded = { exports: {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/libraryRepository.ts'), 'utf8'), {
@@ -29,7 +32,7 @@ function repository(db) {
 const online = { id: 'web~Ym9vaw', officialBookId: 'web~Ym9vaw', title: '在线测试书', sourceTitle: '在线测试书',
   uri: 'https://example.org/book/', format: 'txt', readingMode: 'online', createdAt: 100, chapterCount: 3 };
 
-function appHarness(api) {
+function appHarness(api, downloadTomatoBook = async () => { throw new Error('unexpected download'); }) {
   const slots = [], effects = [], alerts = [], fileAccesses = [], timers = [];
   let cursor = 0;
   const react = {
@@ -58,7 +61,7 @@ function appHarness(api) {
     './src/webNovelSources': { inspectWebResource: async () => ({ book: { ...online, sourceId: 'web', resourceUrl: online.uri },
       catalog: await network.getBookCatalog(), chapterIndex: 1, initialChapter: { title: '第2章', text: '当前网页正文。' } }) },
     './src/appStyles': { styles: {} },
-    './src/tomatoDownload': { recoverTomatoUpdates: async () => {} },
+    './src/tomatoDownload': { recoverTomatoUpdates: async () => {}, downloadTomatoBook },
     './src/bookSearchGroups': { groupSearchBooks: () => [] },
     './src/readerBenchmark': { readerBenchmark() {} },
   };
@@ -71,6 +74,7 @@ function appHarness(api) {
         if (id === './libraryRepository') return api;
         if (id === './tomatoApi') return network;
         if (id === './src/onlineReader') return load(path.join(__dirname, '../src/onlineReader.ts'));
+        if (id === './src/downloadTaskQueue') return load(path.join(__dirname, '../src/downloadTaskQueue.ts'));
         return overrides[id] ?? {};
       } });
     return loaded.exports;
@@ -79,6 +83,15 @@ function appHarness(api) {
   return { alerts, fileAccesses, runTimers() { timers.splice(0).forEach((fn) => fn()); },
     render() { cursor = 0; return app(); },
     async mount() { this.render(); effects.splice(0).forEach((effect) => effect()); await new Promise(setImmediate); return this.render(); },
+    async flushEffects() {
+      for (let i = 0; i < 8; i += 1) {
+        this.render();
+        const pending = effects.splice(0);
+        if (!pending.length) return;
+        pending.forEach((effect) => effect());
+        await new Promise(setImmediate);
+      }
+    },
   };
 }
 
@@ -185,6 +198,61 @@ test('an online chapter can opt into the shelf from the reader without creating 
   assert.equal(books[0].readingMode, 'online');
   assert.equal(await api.loadDownloadTask(), null);
   assert.equal(app.fileAccesses.length, 0);
+});
+
+test('shelf renders independent controls for multiple persisted download tasks', async (t) => {
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  const api = repository(db);
+  for (const [id, title] of [['task-a', '第一本待下载'], ['task-b', '第二本待下载'], ['task-c', '第三本待下载']]) {
+    await api.persistDownloadTask({
+      version: 1, outputBookId: id, title, officialBookId: `alpha~${id}`,
+      chapters: [{ id: `alpha~chapter-${id}`, title: '第一章' }], firstChapterNumber: 1,
+      status: 'paused', lastError: '',
+    });
+  }
+
+  const app = appHarness(api);
+  const tree = await app.mount();
+  const controls = nodes(tree).filter((node) => node.type === 'Pressable')
+    .map((node) => node.props.accessibilityLabel).filter(Boolean);
+  for (const title of ['第一本待下载', '第二本待下载', '第三本待下载']) {
+    assert.ok(controls.includes(`继续《${title}》下载`));
+    assert.ok(controls.includes(`移除《${title}》下载任务`));
+  }
+});
+
+test('restored downloads run two at once and fill a released slot from the queue', async (t) => {
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  const api = repository(db);
+  for (const [id, status] of [['task-a', 'running'], ['task-b', 'running'], ['task-c', 'queued']]) {
+    await api.persistDownloadTask({
+      version: 1, outputBookId: id, title: id, officialBookId: `alpha~${id}`,
+      chapters: [{ id: `alpha~chapter-${id}`, title: '第一章' }], firstChapterNumber: 1,
+      status, lastError: '',
+    });
+  }
+
+  const started = [];
+  const resolveTask = new Map();
+  const app = appHarness(api, ({ localBookId }) => new Promise((resolve) => {
+    started.push(localBookId);
+    resolveTask.set(localBookId, (book) => resolve({ book }));
+  }));
+  await app.mount();
+  await app.flushEffects();
+  assert.equal(started.length, 2);
+  assert.equal(started.includes('task-c'), false);
+
+  resolveTask.get(started[0])({
+    id: started[0], title: started[0], uri: `file:///${started[0]}.txt`,
+    format: 'txt', createdAt: 1, chapterCount: 1,
+  });
+  for (let i = 0; i < 12 && !started.includes('task-c'); i += 1) {
+    await new Promise(setImmediate);
+    await app.flushEffects();
+  }
+  assert.equal(started.includes('task-c'), true);
+  assert.equal(started.length, 3);
 });
 
 test('reader menu saves the latest visible position before confirming add to shelf', async (t) => {

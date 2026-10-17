@@ -28,7 +28,7 @@ import {
   defaultReaderPreferences,
   loadBooks,
   loadProgress,
-  loadDownloadTask,
+  loadDownloadTasks,
   loadReaderPreferences,
   loadTomatoChapterIds,
   persistBook,
@@ -44,6 +44,7 @@ import {
   type DownloadTask,
 } from './src/libraryRepository';
 import { appendTomatoChapters, chaptersAfterSaved, downloadTomatoBook, discardTomatoDownloadFiles, recoverTomatoUpdates } from './src/tomatoDownload';
+import { MAX_CONCURRENT_DOWNLOAD_TASKS, selectRunnableDownloadTasks } from './src/downloadTaskQueue';
 import { getBookCatalog, getBookChapters, getDownloadSources, resolveBookLink, searchBooks,
   getReaderChapter, type RemoteBook, type RemoteChapter, type RemoteSource } from './src/tomatoApi';
 import WebNovelBrowser, { WebPageWorker } from './src/WebNovelBrowser';
@@ -99,14 +100,25 @@ export default function App() {
   const [chapterRangeEnd, setChapterRangeEnd] = useState('');
   const [remoteBusy, setRemoteBusy] = useState(false);
   const [remoteError, setRemoteError] = useState('');
-  const [downloadProgress, setDownloadProgress] = useState('');
-  const [downloadTask, setDownloadTask] = useState<DownloadTask | null>(null);
-  const downloadController = useRef<AbortController | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<Record<string, string>>({});
+  const [downloadTasks, setDownloadTasks] = useState<DownloadTask[]>([]);
+  const downloadControllers = useRef(new Map<string, AbortController>());
+  const openWhenDownloadCompletes = useRef(new Set<string>());
   const onlineReaderController = useRef<AbortController | null>(null);
-  const startupResumeRequested = useRef(false);
   const updatePauseRequested = useRef(false);
 
   const refresh = useCallback(async () => setBooks(await loadBooks()), []);
+  const updateDownloadTaskState = useCallback((task: DownloadTask) => {
+    setDownloadTasks((current) => [task, ...current.filter((item) => item.outputBookId !== task.outputBookId)]);
+  }, []);
+  const removeDownloadTaskState = useCallback((taskId: string) => {
+    setDownloadTasks((current) => current.filter((task) => task.outputBookId !== taskId));
+    setDownloadProgress((current) => {
+      const next = { ...current };
+      delete next[taskId];
+      return next;
+    });
+  }, []);
   const openBookManager = (book: Book) => {
     setManagedBook(book);
     setEditingBookTitle(false);
@@ -146,14 +158,16 @@ export default function App() {
       const loaded = await loadBooks();
       await recoverTomatoUpdates(loaded);
       setBooks(loaded);
-      let task = await loadDownloadTask();
-      if (task && loaded.some((book) => book.id === task!.outputBookId)) {
-        await clearDownloadTask();
-        task = null;
-      } else if (!task) {
-        await clearDownloadTask();
+      const tasks = await loadDownloadTasks();
+      const pendingTasks: DownloadTask[] = [];
+      for (const task of tasks) {
+        if (loaded.some((book) => book.id === task.outputBookId)) {
+          await clearDownloadTask(task.outputBookId);
+        } else {
+          pendingTasks.push(task);
+        }
       }
-      setDownloadTask(task);
+      setDownloadTasks(pendingTasks);
     };
     Promise.all([initializeBooks(), loadReaderPreferences()])
       .then(([, preferences]) => {
@@ -217,7 +231,7 @@ export default function App() {
 
   const checkBookUpdates = async (book: Book) => {
     if (book.readingMode === 'online' || book.format !== 'txt' || updatingBookId || deletingBookId) return;
-    if (downloadTask) {
+    if (downloadTasks.length > 0) {
       Alert.alert('先处理下载任务', '请先从书架继续或移除尚未完成的下载任务。');
       return;
     }
@@ -368,7 +382,7 @@ export default function App() {
     importController.current = null;
     setSourceSearchStatus((current) => current.map((status) => status.state === 'searching'
       ? { ...status, state: 'stopped', message: '此次搜索已停止，可重新搜索' } : status));
-    if (!downloadController.current) setRemoteBusy(false);
+    setRemoteBusy(false);
   };
   const closeNetworkImport = () => {
     cancelNetworkImport();
@@ -521,8 +535,10 @@ export default function App() {
   const downloadRemoteBook = async () => {
     if (!selectedRemote || remoteChapters.length === 0 || remoteBusy
       || !webVerified) return;
-    if (downloadTask) {
-      setRemoteError('书架已有未完成下载，请先继续或移除该任务。');
+    const existingTask = downloadTasks.find((task) => task.officialBookId === selectedRemote.id);
+    if (existingTask) {
+      if (existingTask.status === 'paused') await resumeDownloadTask(existingTask, true);
+      else setRemoteError(existingTask.status === 'queued' ? '此书的下载任务正在排队。' : '此书已有下载任务正在运行。');
       return;
     }
     const rangeStart = Number(chapterRangeStart);
@@ -542,12 +558,15 @@ export default function App() {
         officialBookId: selectedRemote.id,
         chapters: selectedChapters,
         firstChapterNumber: rangeStart,
-        status: 'running',
+        status: downloadControllers.current.size < MAX_CONCURRENT_DOWNLOAD_TASKS ? 'running' : 'queued',
         lastError: '',
       };
+      const openWhenComplete = downloadControllers.current.size === 0
+        && !downloadTasks.some((item) => item.status === 'running' || item.status === 'queued');
       await persistDownloadTask(task);
-      setDownloadTask(task);
-      await runDownloadTask(task, true);
+      updateDownloadTaskState(task);
+      if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
+      if (task.status === 'running') void runDownloadTask(task, openWhenComplete);
     } catch (e) {
       setRemoteError(`无法保存下载任务：${message(e)}`);
     }
@@ -597,19 +616,21 @@ export default function App() {
   };
 
   const runDownloadTask = async (task: DownloadTask, openWhenComplete: boolean) => {
-    if (downloadController.current) return;
+    if (downloadControllers.current.has(task.outputBookId)
+      || downloadControllers.current.size >= MAX_CONCURRENT_DOWNLOAD_TASKS) return;
+    if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
     if (/^(?:\d{1,30}$|tomato~)/.test(task.officialBookId)) {
       const paused: DownloadTask = { ...task, status: 'paused', lastError: '番茄来源已下线，无法继续联网下载；已完成章节仍保留。' };
       try { await persistDownloadTask(paused); } catch { /* Keep the task visible even if its status cannot be saved. */ }
-      setDownloadTask(paused);
+      updateDownloadTaskState(paused);
+      openWhenDownloadCompletes.current.delete(task.outputBookId);
       setError(paused.lastError);
       return;
     }
     const controller = new AbortController();
-    downloadController.current = controller;
+    downloadControllers.current.set(task.outputBookId, controller);
     const running: DownloadTask = { ...task, status: 'running', lastError: '' };
-    setDownloadTask(running);
-    setRemoteBusy(true);
+    updateDownloadTaskState(running);
     setRemoteError('');
     setError('');
     try {
@@ -621,15 +642,17 @@ export default function App() {
         firstChapterNumber: task.firstChapterNumber,
         localBookId: task.outputBookId,
         signal: controller.signal,
-        onProgress: setDownloadProgress,
+        onProgress: (progress) => setDownloadProgress((current) => ({ ...current, [task.outputBookId]: progress })),
       });
-      await clearDownloadTask();
-      setDownloadTask(null);
+      await clearDownloadTask(task.outputBookId);
+      removeDownloadTaskState(task.outputBookId);
       await refresh();
-      if (openWhenComplete) {
+      const shouldOpenWhenComplete = openWhenDownloadCompletes.current.has(task.outputBookId);
+      openWhenDownloadCompletes.current.delete(task.outputBookId);
+      if (shouldOpenWhenComplete) {
         setShowRemote(false);
         setSelectedRemote(null);
-        await openBook(book);
+        void openBook(book);
       }
     } catch (e) {
       const detail = controller.signal.aborted ? '' : message(e);
@@ -641,47 +664,75 @@ export default function App() {
       try { await persistDownloadTask(paused); } catch (saveError) {
         setError(`下载已停止，但任务状态保存失败：${message(saveError)}`);
       }
-      setDownloadTask(paused);
+      updateDownloadTaskState(paused);
+      openWhenDownloadCompletes.current.delete(task.outputBookId);
       if (controller.signal.aborted) {
         setRemoteError('下载已暂停；已完成章节已保留，继续任务即可接着下载。');
       } else if (showRemote || openWhenComplete) {
         setRemoteError(`下载暂时中断：${detail}。任务已保留，可从书架继续。`);
       }
     } finally {
-      if (downloadController.current === controller) downloadController.current = null;
-      setDownloadProgress('');
-      setRemoteBusy(false);
+      if (downloadControllers.current.get(task.outputBookId) === controller) {
+        downloadControllers.current.delete(task.outputBookId);
+      }
+      setDownloadTasks((current) => [...current]);
+      setDownloadProgress((current) => {
+        const next = { ...current };
+        delete next[task.outputBookId];
+        return next;
+      });
     }
   };
 
-  const pauseDownloadTask = async () => {
-    if (!downloadTask || !downloadController.current) return;
-    const paused: DownloadTask = { ...downloadTask, status: 'paused', lastError: '' };
+  const pauseDownloadTask = async (task: DownloadTask) => {
+    const controller = downloadControllers.current.get(task.outputBookId);
+    if (!controller) return;
+    const paused: DownloadTask = { ...task, status: 'paused', lastError: '' };
     try {
       await persistDownloadTask(paused);
-      setDownloadTask(paused);
-      downloadController.current.abort();
+      updateDownloadTaskState(paused);
+      controller.abort();
     } catch (e) {
       setError(`无法暂停下载：${message(e)}`);
     }
   };
 
-  const discardDownloadTask = async () => {
-    if (!downloadTask || remoteBusy || downloadController.current) return;
+  const resumeDownloadTask = async (task: DownloadTask, openWhenComplete: boolean) => {
+    if (task.status === 'running' || task.status === 'queued'
+      || downloadControllers.current.has(task.outputBookId)) return;
+    if (downloadControllers.current.size >= MAX_CONCURRENT_DOWNLOAD_TASKS) {
+      const queued: DownloadTask = { ...task, status: 'queued', lastError: '' };
+      try {
+        await persistDownloadTask(queued);
+        updateDownloadTaskState(queued);
+        if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
+      } catch (e) {
+        setError(`无法排队下载：${message(e)}`);
+      }
+      return;
+    }
+    await runDownloadTask(task, openWhenComplete);
+  };
+
+  const discardDownloadTask = async (task: DownloadTask) => {
+    if (downloadControllers.current.has(task.outputBookId)) return;
     try {
-      await discardTomatoDownloadFiles(downloadTask.outputBookId);
-      await clearDownloadTask();
-      setDownloadTask(null);
-      setDownloadProgress('');
+      await discardTomatoDownloadFiles(task.outputBookId);
+      await clearDownloadTask(task.outputBookId);
+      openWhenDownloadCompletes.current.delete(task.outputBookId);
+      removeDownloadTaskState(task.outputBookId);
       setError('');
     } catch (e) { setError(`移除下载任务失败：${message(e)}`); }
   };
 
   useEffect(() => {
-    if (loading || !downloadTask || downloadTask.status !== 'running' || startupResumeRequested.current) return;
-    startupResumeRequested.current = true;
-    void runDownloadTask(downloadTask, false);
-  }, [loading, downloadTask]);
+    if (loading) return;
+    const activeIds = new Set(downloadControllers.current.keys());
+    const runnable = selectRunnableDownloadTasks(downloadTasks, activeIds);
+    for (const task of runnable) {
+      void runDownloadTask(task, openWhenDownloadCompletes.current.has(task.outputBookId));
+    }
+  }, [loading, downloadTasks]);
 
   const parsedRangeStart = Number(chapterRangeStart);
   const parsedRangeEnd = Number(chapterRangeEnd);
@@ -689,6 +740,13 @@ export default function App() {
     && parsedRangeStart >= 1 && parsedRangeEnd >= parsedRangeStart
     && parsedRangeEnd <= remoteChapters.length;
   const chapterRangeCount = chapterRangeValid ? parsedRangeEnd - parsedRangeStart + 1 : 0;
+  const selectedDownloadTask = selectedRemote
+    ? downloadTasks.find((task) => task.officialBookId === selectedRemote.id)
+    : undefined;
+  const selectedDownloadTaskActive = selectedDownloadTask
+    ? downloadControllers.current.has(selectedDownloadTask.outputBookId)
+    : false;
+  const selectedDownloadTaskPausing = selectedDownloadTask?.status === 'paused' && selectedDownloadTaskActive;
   const normalizedShelfQuery = shelfQuery.trim().toLocaleLowerCase();
   const visibleBooks = books.filter((book) => book.title.toLocaleLowerCase().includes(normalizedShelfQuery));
   if (shelfSortMode === 'title') visibleBooks.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
@@ -754,34 +812,46 @@ export default function App() {
             <Text style={styles.shelfSearchEmpty}>没有找到匹配的书籍</Text>
           ) : null}
 
-          {downloadTask ? (
-            <View style={styles.downloadTaskCard}>
-              <View style={styles.downloadTaskCopy}>
-                <Text style={styles.downloadTaskTitle} numberOfLines={1}>{downloadTask.title}</Text>
-                <Text style={styles.downloadTaskCaption} numberOfLines={2}>
-                  {remoteBusy ? (downloadProgress || '正在下载，完成的章节已缓存')
-                    : downloadTask.lastError || `下载已暂停 · ${downloadTask.chapters.length} 章可继续`}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={remoteBusy ? `暂停《${downloadTask.title}》下载` : `继续《${downloadTask.title}》下载`}
-                disabled={remoteBusy && !downloadController.current}
-                style={({ pressed }) => [styles.downloadTaskAction, pressed && styles.pressed]}
-                onPress={() => remoteBusy ? void pauseDownloadTask() : void runDownloadTask(downloadTask, true)}
-              >
-                <Text style={styles.downloadTaskActionText}>{remoteBusy ? '暂停' : '继续'}</Text>
-              </Pressable>
-              {!remoteBusy ? (
+          {downloadTasks.map((task) => {
+            const isActive = downloadControllers.current.has(task.outputBookId);
+            const isQueued = task.status === 'queued';
+            const isPausing = task.status === 'paused' && isActive;
+            const caption = isPausing
+              ? '正在暂停…'
+              : isQueued
+              ? `排队中 · ${task.chapters.length} 章`
+              : task.status === 'running'
+                ? (downloadProgress[task.outputBookId] || '正在下载，完成的章节已缓存')
+                : task.lastError || `下载已暂停 · ${task.chapters.length} 章可继续`;
+            return (
+              <View key={task.outputBookId} style={styles.downloadTaskCard}>
+                <View style={styles.downloadTaskCopy}>
+                  <Text style={styles.downloadTaskTitle} numberOfLines={1}>{task.title}</Text>
+                  <Text style={styles.downloadTaskCaption} numberOfLines={2}>{caption}</Text>
+                </View>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`移除《${downloadTask.title}》下载任务`}
-                  style={({ pressed }) => [styles.downloadTaskRemove, pressed && styles.pressed]}
-                  onPress={() => void discardDownloadTask()}
-                ><Text style={styles.downloadTaskRemoveText}>移除</Text></Pressable>
-              ) : null}
-            </View>
-          ) : null}
+                  accessibilityLabel={isQueued ? `《${task.title}》正在排队`
+                    : isPausing ? `《${task.title}》正在暂停`
+                      : isActive ? `暂停《${task.title}》下载` : `继续《${task.title}》下载`}
+                  disabled={isQueued || isPausing}
+                  style={({ pressed }) => [styles.downloadTaskAction, pressed && styles.pressed]}
+                  onPress={() => task.status === 'running' ? void pauseDownloadTask(task)
+                    : !isActive ? void resumeDownloadTask(task, true) : undefined}
+                >
+                  <Text style={styles.downloadTaskActionText}>{isQueued ? '排队中' : isPausing ? '暂停中' : isActive ? '暂停' : '继续'}</Text>
+                </Pressable>
+                {!isActive ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`移除《${task.title}》下载任务`}
+                    style={({ pressed }) => [styles.downloadTaskRemove, pressed && styles.pressed]}
+                    onPress={() => void discardDownloadTask(task)}
+                  ><Text style={styles.downloadTaskRemoveText}>移除</Text></Pressable>
+                ) : null}
+              </View>
+            );
+          })}
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {bookUpdateProgress ? <Text style={styles.bookUpdateProgress}>{bookUpdateProgress}</Text> : null}
@@ -900,7 +970,7 @@ export default function App() {
             <Text style={styles.remoteTitle} numberOfLines={1}>{selectedRemote?.title ?? '网络导入'}</Text>
             {selectedRemote ? <Pressable disabled={remoteBusy} style={styles.remoteBackButton} onPress={closeNetworkImport}><Text style={styles.remoteBackText}>完成</Text></Pressable> : <View style={{ width: 48 }} />}
           </View>
-          {remoteBusy && !downloadController.current ? <Pressable style={styles.webSearchButton} onPress={cancelNetworkImport}>
+          {remoteBusy ? <Pressable style={styles.webSearchButton} onPress={cancelNetworkImport}>
             <Text style={styles.webSearchText}>取消加载</Text>
           </Pressable> : null}
           {!selectedRemote ? (
@@ -1070,7 +1140,7 @@ export default function App() {
                     value={chapterRangeStart}
                     onChangeText={(value) => setChapterRangeStart(value.replace(/\D/g, ''))}
                     keyboardType="number-pad"
-                    editable={!remoteBusy && remoteChapters.length > 0}
+                    editable={!remoteBusy && !selectedDownloadTask && remoteChapters.length > 0}
                     placeholder="起始章"
                     placeholderTextColor="#b4a79a"
                     style={styles.chapterRangeInput}
@@ -1081,7 +1151,7 @@ export default function App() {
                     value={chapterRangeEnd}
                     onChangeText={(value) => setChapterRangeEnd(value.replace(/\D/g, ''))}
                     keyboardType="number-pad"
-                    editable={!remoteBusy && remoteChapters.length > 0}
+                    editable={!remoteBusy && !selectedDownloadTask && remoteChapters.length > 0}
                     placeholder="结束章"
                     placeholderTextColor="#b4a79a"
                     style={styles.chapterRangeInput}
@@ -1093,28 +1163,45 @@ export default function App() {
               ) : null}
               </View>
               <Pressable
-                style={({ pressed }) => [styles.downloadBookButton, pressed && styles.pressed, ((remoteBusy || !chapterRangeValid) && !downloadController.current) && styles.downloadBookButtonDisabled]}
+                style={({ pressed }) => [styles.downloadBookButton, pressed && styles.pressed,
+                  (selectedDownloadTask?.status === 'queued'
+                    || selectedDownloadTaskPausing
+                    || (!selectedDownloadTask && (remoteBusy || !chapterRangeValid || !webVerified || remoteChapters.length === 0)))
+                    && styles.downloadBookButtonDisabled]}
                 onPress={() => {
-                  if (downloadController.current) void pauseDownloadTask();
+                  if (selectedDownloadTask?.status === 'running') void pauseDownloadTask(selectedDownloadTask);
+                  else if (selectedDownloadTaskPausing) return;
+                  else if (selectedDownloadTask) void resumeDownloadTask(selectedDownloadTask, true);
                   else void downloadRemoteBook();
                 }}
-                disabled={remoteChapters.length === 0 || !webVerified
-                  || ((remoteBusy || !chapterRangeValid) && !downloadController.current)}
+                disabled={selectedDownloadTask?.status === 'queued' || selectedDownloadTaskPausing
+                  || (!selectedDownloadTask && (remoteChapters.length === 0 || !webVerified || remoteBusy || !chapterRangeValid))}
               >
                 <Text style={styles.downloadBookButtonText}>
-                  {downloadController.current
+                  {selectedDownloadTaskPausing
+                    ? '暂停中…'
+                    : selectedDownloadTask?.status === 'running'
                     ? '暂停下载'
-                    : remoteBusy
-                      ? '正在检查目录和正文…'
-                      : !webVerified ? '试读未通过，请选择其他来源'
-                      : !chapterRangeValid
-                        ? '请输入有效的章节范围'
-                        : parsedRangeStart === 1 && parsedRangeEnd === remoteChapters.length
-                          ? `下载全部目录章节 · ${chapterRangeCount} 章`
-                          : `下载第 ${parsedRangeStart}–${parsedRangeEnd} 章 · ${chapterRangeCount} 章`}
+                    : selectedDownloadTask?.status === 'queued'
+                      ? '正在排队…'
+                      : selectedDownloadTask
+                        ? '继续此下载任务'
+                        : remoteBusy
+                          ? '正在检查目录和正文…'
+                          : !webVerified ? '试读未通过，请选择其他来源'
+                          : !chapterRangeValid
+                            ? '请输入有效的章节范围'
+                            : parsedRangeStart === 1 && parsedRangeEnd === remoteChapters.length
+                              ? `下载全部目录章节 · ${chapterRangeCount} 章`
+                              : `下载第 ${parsedRangeStart}–${parsedRangeEnd} 章 · ${chapterRangeCount} 章`}
                 </Text>
               </Pressable>
-              {downloadProgress ? <Text style={styles.downloadProgress}>{downloadProgress}</Text> : null}
+              {selectedDownloadTask ? (
+                <Text style={styles.downloadProgress}>
+                  {downloadProgress[selectedDownloadTask.outputBookId]
+                    || (selectedDownloadTask.status === 'queued' ? '任务正在排队，空出下载位后会自动开始。' : '')}
+                </Text>
+              ) : null}
               {remoteError ? <Text style={styles.error}>{remoteError}</Text> : null}
               {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 12 }} /> : null}
               <FlatList

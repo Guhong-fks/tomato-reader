@@ -30,6 +30,7 @@ test('reading progress migration adds a byte offset and round trips it without l
   const queries = [];
   const database = {
     async execAsync(sql) { migrations.push(sql); },
+    async withTransactionAsync(action) { await action(); },
     async getAllAsync(sql) {
       if (sql.includes('table_info(books)')) return [{ name: 'officialBookId' }, { name: 'sourceTitle' }];
       if (sql.includes('table_info(reader_preferences)')) return [{ name: 'pageTurnMode' }];
@@ -61,12 +62,14 @@ test('legacy source names are backfilled before renaming and blank names are rej
   const statements = [];
   const database = {
     async execAsync(sql) { migrations.push(sql); },
+    async withTransactionAsync(action) { await action(); },
     async getAllAsync(sql) {
       if (sql.includes('table_info(books)')) return [{ name: 'officialBookId' }];
       if (sql.includes('table_info(reader_preferences)')) return [{ name: 'pageTurnMode' }];
       if (sql.includes('table_info(reading_progress)')) return [{ name: 'textOffset' }];
       return [];
     },
+    async getFirstAsync(sql) { return sql.includes('user_version') ? { user_version: 0 } : null; },
     async runAsync(sql, ...values) { statements.push({ sql, values }); return { changes: 1 }; },
   };
   const repository = loadRepository(database);

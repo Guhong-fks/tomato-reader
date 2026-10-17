@@ -26,7 +26,7 @@ export type DownloadTask = {
   officialBookId: string;
   chapters: Array<{ id: string; title: string; accessible?: boolean }>;
   firstChapterNumber: number;
-  status: 'running' | 'paused';
+  status: 'running' | 'paused' | 'queued';
   lastError: string;
 };
 
@@ -53,57 +53,108 @@ export const defaultReaderPreferences: ReaderPreferences = {
 };
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
+let databaseWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
+  const pending = databaseWriteQueue.then(write, write);
+  databaseWriteQueue = pending.then(() => undefined, () => undefined);
+  return pending;
+}
+
+const CURRENT_SCHEMA_VERSION = 2;
+
+async function migrateUnversionedLegacySchema(db: SQLite.SQLiteDatabase) {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS books (
+      id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, sourceTitle TEXT, uri TEXT NOT NULL,
+      format TEXT NOT NULL, createdAt INTEGER NOT NULL, chapterCount INTEGER NOT NULL,
+      officialBookId TEXT, readingMode TEXT NOT NULL DEFAULT 'local'
+    );
+    CREATE TABLE IF NOT EXISTS reading_progress (
+      bookId TEXT PRIMARY KEY NOT NULL, chapterIndex INTEGER NOT NULL DEFAULT 0,
+      scrollY REAL NOT NULL DEFAULT 0, textOffset INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS reader_preferences (
+      id INTEGER PRIMARY KEY CHECK(id=1), darkMode INTEGER NOT NULL DEFAULT 0,
+      fontSize INTEGER NOT NULL DEFAULT 18, lineSpacing REAL NOT NULL DEFAULT 1.9,
+      pageTurnMode TEXT NOT NULL DEFAULT 'scroll'
+    );
+    CREATE TABLE IF NOT EXISTS tomato_book_chapters (
+      bookId TEXT NOT NULL, chapterId TEXT NOT NULL, title TEXT NOT NULL,
+      chapterOrder INTEGER NOT NULL, PRIMARY KEY(bookId, chapterId)
+    );
+    CREATE TABLE IF NOT EXISTS downloader_settings (
+      id INTEGER PRIMARY KEY CHECK(id=1), serviceUrl TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS download_tasks (
+      id INTEGER PRIMARY KEY CHECK(id=1), taskJson TEXT NOT NULL, updatedAt INTEGER NOT NULL
+    );
+  `);
+
+  // user_version was not recorded by older releases. This one-time bridge
+  // recognizes their known layouts; subsequent schema changes are versioned.
+  const bookColumns = new Set((await db.getAllAsync<{ name: string }>('PRAGMA table_info(books)')).map((column) => column.name));
+  if (!bookColumns.has('readingMode')) await db.execAsync("ALTER TABLE books ADD COLUMN readingMode TEXT NOT NULL DEFAULT 'local'");
+  if (!bookColumns.has('officialBookId')) await db.execAsync('ALTER TABLE books ADD COLUMN officialBookId TEXT');
+  if (!bookColumns.has('sourceTitle')) await db.execAsync('ALTER TABLE books ADD COLUMN sourceTitle TEXT');
+  const preferenceColumns = new Set((await db.getAllAsync<{ name: string }>('PRAGMA table_info(reader_preferences)')).map((column) => column.name));
+  if (!preferenceColumns.has('pageTurnMode')) await db.execAsync("ALTER TABLE reader_preferences ADD COLUMN pageTurnMode TEXT NOT NULL DEFAULT 'scroll'");
+  const progressColumns = new Set((await db.getAllAsync<{ name: string }>('PRAGMA table_info(reading_progress)')).map((column) => column.name));
+  if (!progressColumns.has('textOffset')) await db.execAsync('ALTER TABLE reading_progress ADD COLUMN textOffset INTEGER NOT NULL DEFAULT 0');
+  await db.runAsync("UPDATE books SET sourceTitle=title WHERE sourceTitle IS NULL OR trim(sourceTitle)=''");
+}
+
+async function migrateDownloadTasksToMultipleRows(db: SQLite.SQLiteDatabase) {
+  const legacyRows = await db.getAllAsync<{ id: number; taskJson: string; updatedAt: number }>(
+    'SELECT id,taskJson,updatedAt FROM download_tasks',
+  );
+  await db.execAsync(`CREATE TABLE download_tasks_v2 (
+    taskId TEXT PRIMARY KEY NOT NULL, taskJson TEXT NOT NULL, updatedAt INTEGER NOT NULL
+  )`);
+  const usedIds = new Set<string>();
+  for (const row of legacyRows) {
+    let taskId = '';
+    try {
+      const value: unknown = JSON.parse(row.taskJson);
+      if (value && typeof value === 'object') {
+        const outputBookId = (value as { outputBookId?: unknown }).outputBookId;
+        if (typeof outputBookId === 'string' && /^[a-z0-9_-]{1,128}$/i.test(outputBookId) && !usedIds.has(outputBookId)) {
+          taskId = outputBookId;
+        }
+      }
+    } catch { /* Keep invalid legacy rows under a disposable migration key. */ }
+    if (!taskId) taskId = `legacy-${row.id}`;
+    usedIds.add(taskId);
+    await db.runAsync(
+      'INSERT INTO download_tasks_v2 (taskId,taskJson,updatedAt) VALUES (?,?,?)',
+      taskId, row.taskJson, row.updatedAt,
+    );
+  }
+  await db.execAsync('DROP TABLE download_tasks; ALTER TABLE download_tasks_v2 RENAME TO download_tasks');
+}
+
+const schemaMigrations: Array<{ version: number; apply: (db: SQLite.SQLiteDatabase) => Promise<void> }> = [
+  { version: 1, apply: migrateUnversionedLegacySchema },
+  { version: 2, apply: migrateDownloadTasksToMultipleRows },
+];
 
 function database() {
   databasePromise ??= SQLite.openDatabaseAsync('tomato-reader.db').then(async (db) => {
-    await db.execAsync(`
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS books (
-        id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, sourceTitle TEXT, uri TEXT NOT NULL,
-        format TEXT NOT NULL, createdAt INTEGER NOT NULL, chapterCount INTEGER NOT NULL,
-        officialBookId TEXT, readingMode TEXT NOT NULL DEFAULT 'local'
-      );
-      CREATE TABLE IF NOT EXISTS reading_progress (
-        bookId TEXT PRIMARY KEY NOT NULL, chapterIndex INTEGER NOT NULL DEFAULT 0,
-        scrollY REAL NOT NULL DEFAULT 0, textOffset INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS reader_preferences (
-        id INTEGER PRIMARY KEY CHECK(id=1), darkMode INTEGER NOT NULL DEFAULT 0,
-        fontSize INTEGER NOT NULL DEFAULT 18, lineSpacing REAL NOT NULL DEFAULT 1.9,
-        pageTurnMode TEXT NOT NULL DEFAULT 'scroll'
-      );
-      CREATE TABLE IF NOT EXISTS tomato_book_chapters (
-        bookId TEXT NOT NULL, chapterId TEXT NOT NULL, title TEXT NOT NULL,
-        chapterOrder INTEGER NOT NULL, PRIMARY KEY(bookId, chapterId)
-      );
-      CREATE TABLE IF NOT EXISTS downloader_settings (
-        id INTEGER PRIMARY KEY CHECK(id=1), serviceUrl TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS app_settings (
-        key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS download_tasks (
-        id INTEGER PRIMARY KEY CHECK(id=1), taskJson TEXT NOT NULL, updatedAt INTEGER NOT NULL
-      );
-    `);
-    const bookColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(books)');
-    if (!bookColumns.some((column) => column.name === 'readingMode')) {
-      await db.execAsync("ALTER TABLE books ADD COLUMN readingMode TEXT NOT NULL DEFAULT 'local'");
-    }
-    if (!bookColumns.some((column) => column.name === 'officialBookId')) {
-      await db.execAsync('ALTER TABLE books ADD COLUMN officialBookId TEXT');
-    }
-    if (!bookColumns.some((column) => column.name === 'sourceTitle')) {
-      await db.execAsync('ALTER TABLE books ADD COLUMN sourceTitle TEXT');
-      await db.runAsync("UPDATE books SET sourceTitle=title WHERE sourceTitle IS NULL OR trim(sourceTitle)=''");
-    }
-    const preferenceColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(reader_preferences)');
-    if (!preferenceColumns.some((column) => column.name === 'pageTurnMode')) {
-      await db.execAsync("ALTER TABLE reader_preferences ADD COLUMN pageTurnMode TEXT NOT NULL DEFAULT 'scroll'");
-    }
-    const progressColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(reading_progress)');
-    if (!progressColumns.some((column) => column.name === 'textOffset')) {
-      await db.execAsync('ALTER TABLE reading_progress ADD COLUMN textOffset INTEGER NOT NULL DEFAULT 0');
+    await db.execAsync('PRAGMA journal_mode = WAL');
+    const versionRow = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+    let version = Number(versionRow?.user_version ?? 0);
+    if (!Number.isInteger(version) || version < 0) throw new Error('数据库 schema 版本无效');
+    if (version > CURRENT_SCHEMA_VERSION) throw new Error('数据库由比当前应用更新的版本创建，请先更新应用');
+    for (const migration of schemaMigrations) {
+      if (migration.version <= version) continue;
+      await db.withTransactionAsync(async () => {
+        await migration.apply(db);
+        await db.execAsync(`PRAGMA user_version = ${migration.version}`);
+      });
+      version = migration.version;
     }
     return db;
   });
@@ -114,20 +165,16 @@ export async function loadBooks() {
   return (await database()).getAllAsync<Book>('SELECT * FROM books ORDER BY createdAt DESC');
 }
 
-export async function loadDownloadTask(): Promise<DownloadTask | null> {
-  const row = await (await database()).getFirstAsync<{ taskJson: string }>(
-    'SELECT taskJson FROM download_tasks WHERE id=1',
-  );
-  if (!row) return null;
+function decodeDownloadTask(taskJson: string): DownloadTask | null {
   try {
-    const value: unknown = JSON.parse(row.taskJson);
+    const value: unknown = JSON.parse(taskJson);
     if (!value || typeof value !== 'object') return null;
     const task = value as Partial<DownloadTask> & { downloaderMode?: unknown; serviceUrl?: unknown };
     if (task.version !== 1 || typeof task.outputBookId !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(task.outputBookId)
       || typeof task.title !== 'string' || !task.title.trim() || typeof task.officialBookId !== 'string'
       || !task.officialBookId.trim() || !Array.isArray(task.chapters) || !task.chapters.length
       || !Number.isSafeInteger(task.firstChapterNumber) || (task.firstChapterNumber ?? 0) < 1
-      || (task.status !== 'running' && task.status !== 'paused')) return null;
+      || (task.status !== 'running' && task.status !== 'paused' && task.status !== 'queued')) return null;
     if (!task.chapters.every((chapter) => chapter && typeof chapter.id === 'string' && !!chapter.id.trim()
       && typeof chapter.title === 'string' && !!chapter.title.trim()
       && (chapter.accessible === undefined || typeof chapter.accessible === 'boolean'))) return null;
@@ -147,31 +194,65 @@ export async function loadDownloadTask(): Promise<DownloadTask | null> {
   } catch { return null; }
 }
 
-export async function persistDownloadTask(task: DownloadTask) {
-  await (await database()).runAsync(
-    'INSERT INTO download_tasks (id,taskJson,updatedAt) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET taskJson=excluded.taskJson,updatedAt=excluded.updatedAt',
-    JSON.stringify(task), Date.now(),
+export async function loadDownloadTasks(): Promise<DownloadTask[]> {
+  const db = await database();
+  const rows = await db.getAllAsync<{ taskId: string; taskJson: string }>(
+    'SELECT taskId,taskJson FROM download_tasks ORDER BY updatedAt DESC',
   );
+  const tasks: DownloadTask[] = [];
+  for (const row of rows) {
+    const task = decodeDownloadTask(row.taskJson);
+    if (task) tasks.push(task);
+    else await enqueueWrite(() => db.runAsync('DELETE FROM download_tasks WHERE taskId=?', row.taskId));
+  }
+  return tasks;
 }
 
-export async function clearDownloadTask() {
-  await (await database()).runAsync('DELETE FROM download_tasks WHERE id=1');
+/** Compatibility reader for callers that still expect a single pending task. */
+export async function loadDownloadTask(): Promise<DownloadTask | null> {
+  return (await loadDownloadTasks())[0] ?? null;
+}
+
+export async function persistDownloadTask(task: DownloadTask) {
+  const db = await database();
+  await enqueueWrite(() => db.runAsync(
+    'INSERT INTO download_tasks (taskId,taskJson,updatedAt) VALUES (?,?,?) ON CONFLICT(taskId) DO UPDATE SET taskJson=excluded.taskJson,updatedAt=excluded.updatedAt',
+    task.outputBookId, JSON.stringify(task), Date.now(),
+  ));
+}
+
+export async function clearDownloadTask(taskId?: string) {
+  const db = await database();
+  if (taskId === undefined) {
+    await enqueueWrite(() => db.runAsync('DELETE FROM download_tasks'));
+    return;
+  }
+  await enqueueWrite(() => db.runAsync('DELETE FROM download_tasks WHERE taskId=?', taskId));
 }
 
 export async function persistBook(book: Book, sourceChapters: SavedTomatoChapter[] = []) {
   const db = await database();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      'INSERT INTO books (id,title,sourceTitle,uri,format,createdAt,chapterCount,officialBookId) VALUES (?,?,?,?,?,?,?,?)',
-      book.id, book.title, book.sourceTitle?.trim() || book.title, book.uri, book.format, book.createdAt, book.chapterCount, book.officialBookId ?? null,
+  await enqueueWrite(() => db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync(
+      `INSERT INTO books (id,title,sourceTitle,uri,format,createdAt,chapterCount,officialBookId,readingMode)
+       VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,
+       sourceTitle=excluded.sourceTitle,uri=excluded.uri,format=excluded.format,
+       createdAt=excluded.createdAt,chapterCount=excluded.chapterCount,
+       officialBookId=excluded.officialBookId,readingMode=excluded.readingMode`,
+      book.id, book.title, book.sourceTitle?.trim() || book.title, book.uri, book.format,
+      book.createdAt, book.chapterCount, book.officialBookId ?? null, book.readingMode ?? 'local',
     );
-    for (const chapter of sourceChapters) {
-      await db.runAsync(
-        'INSERT INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder) VALUES (?,?,?,?)',
-        book.id, chapter.id, chapter.title, chapter.order,
-      );
+    if (sourceChapters.length > 0) {
+      await txn.runAsync('DELETE FROM tomato_book_chapters WHERE bookId=?', book.id);
+      for (const chapter of sourceChapters) {
+        await txn.runAsync(
+          `INSERT INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder) VALUES (?,?,?,?)
+           ON CONFLICT(bookId,chapterId) DO UPDATE SET title=excluded.title,chapterOrder=excluded.chapterOrder`,
+          book.id, chapter.id, chapter.title, chapter.order,
+        );
+      }
     }
-  });
+  }));
 }
 
 /** Idempotent opt-in: retain an existing shelf title, creation time and progress. */
@@ -179,22 +260,24 @@ export async function persistOnlineBook(book: Book): Promise<void> {
   if (book.readingMode !== 'online' || !book.id.startsWith('web~') || book.officialBookId !== book.id || !/^https?:\/\//i.test(book.uri)) {
     throw new Error('在线书籍来源无效');
   }
-  await (await database()).runAsync(
+  const db = await database();
+  await enqueueWrite(() => db.runAsync(
     `INSERT INTO books (id,title,sourceTitle,uri,format,createdAt,chapterCount,officialBookId,readingMode)
      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
     book.id, book.title, book.sourceTitle?.trim() || book.title, book.uri, book.format,
-    book.createdAt, book.chapterCount, book.officialBookId, 'online',
-  );
+    book.createdAt, book.chapterCount, book.officialBookId ?? null, 'online',
+  ));
 }
 
 export async function renameBookInLibrary(id: string, title: string) {
   const normalizedTitle = title.trim();
   if (!normalizedTitle) throw new Error('书名不能为空');
   if (normalizedTitle.length > 120) throw new Error('书名不能超过120个字符');
-  const result = await (await database()).runAsync(
+  const db = await database();
+  const result = await enqueueWrite(() => db.runAsync(
     "UPDATE books SET sourceTitle=COALESCE(NULLIF(trim(sourceTitle),''),title),title=? WHERE id=?",
     normalizedTitle, id,
-  );
+  ));
   if (result.changes === 0) throw new Error('这本书已不在书架中');
 }
 
@@ -207,37 +290,37 @@ export async function loadTomatoChapterIds(bookId: string) {
 
 export async function saveTomatoBookSource(bookId: string, officialBookId: string, chapters: SavedTomatoChapter[]) {
   const db = await database();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync('UPDATE books SET officialBookId=? WHERE id=?', officialBookId, bookId);
+  await enqueueWrite(() => db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync('UPDATE books SET officialBookId=? WHERE id=?', officialBookId, bookId);
     for (const chapter of chapters) {
-      await db.runAsync(
+      await txn.runAsync(
         'INSERT OR IGNORE INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder) VALUES (?,?,?,?)',
         bookId, chapter.id, chapter.title, chapter.order,
       );
     }
-  });
+  }));
 }
 
 export async function saveTomatoUpdate(bookId: string, chapterCount: number, chapters: SavedTomatoChapter[]) {
   const db = await database();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync('UPDATE books SET chapterCount=? WHERE id=?', chapterCount, bookId);
+  await enqueueWrite(() => db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync('UPDATE books SET chapterCount=? WHERE id=?', chapterCount, bookId);
     for (const chapter of chapters) {
-      await db.runAsync(
+      await txn.runAsync(
         'INSERT OR IGNORE INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder) VALUES (?,?,?,?)',
         bookId, chapter.id, chapter.title, chapter.order,
       );
     }
-  });
+  }));
 }
 
 export async function removeBookFromLibrary(id: string) {
   const db = await database();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM reading_progress WHERE bookId=?', id);
-    await db.runAsync('DELETE FROM tomato_book_chapters WHERE bookId=?', id);
-    await db.runAsync('DELETE FROM books WHERE id=?', id);
-  });
+  await enqueueWrite(() => db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync('DELETE FROM reading_progress WHERE bookId=?', id);
+    await txn.runAsync('DELETE FROM tomato_book_chapters WHERE bookId=?', id);
+    await txn.runAsync('DELETE FROM books WHERE id=?', id);
+  }));
 }
 
 export async function loadProgress(id: string): Promise<Progress> {
@@ -248,12 +331,13 @@ export async function loadProgress(id: string): Promise<Progress> {
 }
 
 export async function persistProgress(id: string, progress: Progress) {
-  await (await database()).runAsync(
+  const db = await database();
+  await enqueueWrite(() => db.runAsync(
     `INSERT INTO reading_progress (bookId,chapterIndex,scrollY,textOffset,updatedAt) VALUES (?,?,?,?,?)
      ON CONFLICT(bookId) DO UPDATE SET chapterIndex=excluded.chapterIndex,
        scrollY=excluded.scrollY,textOffset=excluded.textOffset,updatedAt=excluded.updatedAt`,
     id, progress.chapterIndex, progress.scrollY, Math.max(0, Math.floor(progress.textOffset ?? 0)), Date.now(),
-  );
+  ));
 }
 
 export async function loadReaderPreferences(): Promise<ReaderPreferences> {
@@ -266,10 +350,11 @@ export async function loadReaderPreferences(): Promise<ReaderPreferences> {
 }
 
 export async function persistReaderPreferences(preferences: ReaderPreferences) {
-  await (await database()).runAsync(
+  const db = await database();
+  await enqueueWrite(() => db.runAsync(
     `INSERT INTO reader_preferences (id,darkMode,fontSize,lineSpacing,pageTurnMode) VALUES (1,?,?,?,?)
      ON CONFLICT(id) DO UPDATE SET darkMode=excluded.darkMode,
        fontSize=excluded.fontSize,lineSpacing=excluded.lineSpacing,pageTurnMode=excluded.pageTurnMode`,
     preferences.darkMode ? 1 : 0, preferences.fontSize, preferences.lineSpacing, preferences.pageTurnMode,
-  );
+  ));
 }

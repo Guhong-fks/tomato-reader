@@ -128,6 +128,7 @@ test('legacy downloader settings are not read or deleted and existing books rema
   const legacyBook = { id: 'saved-book', title: '书架旧书', uri: 'file:///old.txt' };
   const db = {
     execAsync: async (query) => { sql.push(query); },
+    withTransactionAsync: async (action) => action(),
     getFirstAsync: async (query) => { reads.push(query); return null; },
     runAsync: async (query) => { sql.push(query); },
     getAllAsync: async (query) => {
