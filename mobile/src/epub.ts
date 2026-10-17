@@ -86,8 +86,8 @@ function parseEpub(bytes: Uint8Array, fileName: string): ImportedContent {
   const containerBytes = archive['META-INF/container.xml'];
   if (!containerBytes) throw new Error('EPUB 缺少 container.xml');
   const container = record(parser.parse(strFromU8(containerBytes)));
-  const rootFile = first(record(container.container).rootfiles?.rootfile);
-  const opfPath = safeZipPath('', String(rootFile?.['@_full-path'] ?? ''));
+  const rootFile = first(record(record(container.container).rootfiles).rootfile);
+  const opfPath = safeZipPath('', String(record(rootFile)['@_full-path'] ?? ''));
   if (!opfPath) throw new Error('EPUB 未声明 OPF 目录');
   const opfBytes = archive[opfPath];
   if (!opfBytes) throw new Error('EPUB 的 OPF 文件不存在');
@@ -179,8 +179,8 @@ function decodeEntities(value: string) {
     .replace(/&amp;/g, '&');
 }
 
-function record(value: unknown): Record<string, any> {
-  return value && typeof value === 'object' ? value as Record<string, any> : {};
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 
 function toArray<T>(value: T | T[] | undefined): T[] {
@@ -211,7 +211,7 @@ export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: str
     if (!containerEntry) throw new Error('EPUB 缺少 container.xml');
     const container = record(parser.parse(strFromU8(readZipEntry(handle, containerEntry))));
     const rootFile = first(record(record(container.container).rootfiles).rootfile);
-    const opfPath = safeZipPath('', String(rootFile?.['@_full-path'] ?? ''));
+    const opfPath = safeZipPath('', String(record(rootFile)['@_full-path'] ?? ''));
     if (!opfPath) throw new Error('EPUB 未声明 OPF 目录');
     const opfEntry = byPath.get(opfPath);
     if (!opfEntry) throw new Error('EPUB 的 OPF 文件不存在');

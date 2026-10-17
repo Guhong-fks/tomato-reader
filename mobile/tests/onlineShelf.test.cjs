@@ -65,6 +65,8 @@ function appHarness(api, downloadTomatoBook = async () => { throw new Error('une
     './src/WebNovelBrowser': { default: 'WebNovelBrowser', WebPageWorker: 'WebPageWorker', __esModule: true },
     './src/webNovelSources': { inspectWebResource: async () => ({ book: { ...online, sourceId: 'web', resourceUrl: online.uri },
       catalog: await network.getBookCatalog(), chapterIndex: 1, initialChapter: { title: '第2章', text: '当前网页正文。' } }) },
+    './useWebInspection': { useWebInspection: () => ({ showWebBrowser: false, browserQuery: '', webPreview: '', webVerified: false,
+      openWebBrowser() {}, closeWebBrowser() {}, resetWebVerification() {}, verifyWebPreview() {} }) },
     './src/appStyles': { styles: {} },
     './src/tomatoDownload': { recoverTomatoUpdates: async () => {}, downloadTomatoBook,
       discardTomatoDownloadFiles: async () => {} },

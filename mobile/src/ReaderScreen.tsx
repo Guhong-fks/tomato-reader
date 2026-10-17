@@ -5,7 +5,6 @@ import {
   Animated,
   BackHandler,
   FlatList,
-  Modal,
   Pressable,
   Platform,
   StatusBar as NativeStatusBar,
@@ -16,13 +15,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Book } from './libraryRepository';
-import { defaultReaderPreferences, persistProgress, persistReaderPreferences, type Progress, type ReaderPreferences } from './libraryRepository';
+import type { Progress, ReaderPreferences } from './libraryRepository';
 import type { BookReaderChapter, BookReaderSession } from './bookReader';
 import { createReaderBlocks, type ReaderBlock } from './readerBlocks';
 import { styles } from './appStyles';
 import { readerBenchmark } from './readerBenchmark';
-import { createDebouncedProgressSaver } from './readerProgress';
-import { classifyReaderTouch } from './readerGestures';
+import ReaderDirectoryModal from './ReaderDirectoryModal';
+import ReaderSettingsModal from './ReaderSettingsModal';
+import { useReaderGestures } from './useReaderGestures';
+import { useReaderPreferences } from './useReaderPreferences';
+import { useReaderProgress } from './useReaderProgress';
 
 type ReaderScreenProps = {
   book: Book;
@@ -58,7 +60,11 @@ export default function ReaderScreen({
     : insets.top;
   const [chapterIndex, setChapterIndex] = useState(initialProgress.chapterIndex);
   const [currentChapter, setCurrentChapter] = useState(initialChapter);
-  const [preferences, setPreferences] = useState(initialPreferences ?? defaultReaderPreferences);
+  const { preferences, changeReaderPreferences } = useReaderPreferences({
+    initialPreferences,
+    onPreferencesChange,
+    onError,
+  });
   const [showDirectory, setShowDirectory] = useState(false);
   const [showReaderSettings, setShowReaderSettings] = useState(false);
   const [showChrome, setShowChrome] = useState(false);
@@ -67,7 +73,6 @@ export default function ReaderScreen({
   const [closing, setClosing] = useState(false);
   const [addingToShelf, setAddingToShelf] = useState(false);
   const shelfSaveInFlight = useRef(false);
-  const [progressSaveStatus, setProgressSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [streamBlocks, setStreamBlocks] = useState<ReaderBlock[]>(() => reader.loadNextTextWindow
     ? createReaderBlocks(initialChapter.text, initialChapter.textOffset ?? initialChapter.startTextOffset ?? initialProgress.textOffset ?? 0, initialChapter.crlfOffsets) : []);
   const [streamDone, setStreamDone] = useState(initialChapter.textDone ?? true);
@@ -80,7 +85,6 @@ export default function ReaderScreen({
   const restoreLastPage = useRef(false);
   const pageTurnReady = useRef(false);
   const pageMetrics = useRef({ viewportHeight: 0, viewportWidth: 0, contentHeight: 0, scrollY: initialProgress.scrollY });
-  const touchStart = useRef<{ pageX: number; pageY: number; startedAt: number } | null>(null);
   const streamOffset = useRef(initialChapter.nextTextOffset ?? 0);
   const visibleTextOffset = useRef(initialChapter.startTextOffset ?? initialProgress.textOffset ?? 0);
   const streamDoneRef = useRef(initialChapter.textDone ?? true);
@@ -129,34 +133,10 @@ export default function ReaderScreen({
     scrollY: isStreaming ? 0 : pageMetrics.current.scrollY,
     textOffset: isStreaming ? visibleTextOffset.current : 0,
   }), [isStreaming]);
-  const progressSaver = useMemo(() => createDebouncedProgressSaver(
-    (progress) => persistProgress(book.id, progress),
-    (e) => {
-      setProgressSaveStatus('error');
-      onError(message(e));
-    },
-    400,
-    () => setProgressSaveStatus('saved'),
-  ), [book.id, onError]);
-  const scheduleProgressSave = useCallback((progress: Progress) => {
-    setProgressSaveStatus('saving');
-    progressSaver.schedule(progress);
-  }, [progressSaver]);
+  const { progressSaveStatus, scheduleProgressSave, flushProgress, markProgressSaveError } = useReaderProgress({ bookId: book.id, onError });
   saveVisibleProgress.current = () => {
     if (isStreaming) scheduleProgressSave(currentProgress());
   };
-  const flushProgress = useCallback(async () => {
-    try {
-      await progressSaver.flush();
-    } catch (error) {
-      setProgressSaveStatus('error');
-      throw error;
-    }
-  }, [progressSaver]);
-
-  useEffect(() => () => {
-    void progressSaver.dispose().catch((e: unknown) => onError(`阅读进度保存失败：${message(e)}`));
-  }, [onError, progressSaver]);
 
   useEffect(() => {
     const updateClock = () => setReaderClock(formatReaderClock(new Date()));
@@ -313,13 +293,6 @@ export default function ReaderScreen({
     scheduleProgressSave(currentProgress());
   }, [book.id, chapterIndex, currentProgress, isStreaming, scheduleProgressSave]);
 
-  const changeReaderPreferences = useCallback((patch: Partial<ReaderPreferences>) => {
-    const next = { ...preferences, ...patch };
-    setPreferences(next);
-    onPreferencesChange(next);
-    void persistReaderPreferences(next).catch((e: unknown) => onError(message(e)));
-  }, [onError, onPreferencesChange, preferences]);
-
   const addToShelf = async () => {
     if (!onAddToShelf || isOnShelf || shelfSaveInFlight.current || closingRef.current) return;
     shelfSaveInFlight.current = true;
@@ -336,10 +309,6 @@ export default function ReaderScreen({
     }
   };
 
-  const adjustFontSize = (delta: number) => {
-    changeReaderPreferences({ fontSize: Math.max(14, Math.min(30, fontSize + delta)) });
-  };
-
   const closeReader = useCallback(async () => {
     if (closingRef.current) return;
     closingRef.current = true;
@@ -354,7 +323,7 @@ export default function ReaderScreen({
       closingRef.current = false;
       setClosing(false);
       setShowChrome(true);
-      setProgressSaveStatus('error');
+      markProgressSaveError();
       setChapterBusy(false);
       pageTurnBusy.current = false;
       pageTurnReady.current = pageMetrics.current.contentHeight > 0;
@@ -362,7 +331,7 @@ export default function ReaderScreen({
       return;
     }
     onClose();
-  }, [currentProgress, flushProgress, onClose, onError, scheduleProgressSave]);
+  }, [currentProgress, flushProgress, markProgressSaveError, onClose, onError, scheduleProgressSave]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -377,14 +346,14 @@ export default function ReaderScreen({
       if (state === 'active' || closingRef.current) return;
       scheduleProgressSave(currentProgress());
       void flushProgress().catch((e: unknown) => {
-        setProgressSaveStatus('error');
+        markProgressSaveError();
         onError(`阅读进度保存失败：${message(e)}`);
       });
     });
     return () => subscription.remove();
-  }, [currentProgress, flushProgress, onError, scheduleProgressSave]);
+  }, [currentProgress, flushProgress, markProgressSaveError, onError, scheduleProgressSave]);
 
-  const turnPage = (direction: 'previous' | 'next') => {
+  const turnPage = useCallback((direction: 'previous' | 'next') => {
     if (closingRef.current || !pageTurnReady.current || pageTurnBusy.current || chapterBusy) return;
     const { viewportHeight, contentHeight, scrollY } = pageMetrics.current;
     const pageHeight = Math.max(viewportHeight - 36, 240);
@@ -436,30 +405,17 @@ export default function ReaderScreen({
           .start(() => { pageTurnBusy.current = false; });
       }
     });
-  };
+  }, [chapterBusy, chapterIndex, goChapter, isStreaming, loadNextTextWindow, pageTransitionX, reader.chapters.length]);
 
-  const onPageTouchStart = (event: { nativeEvent: { pageX: number; pageY: number } }) => {
-    if (closingRef.current) return;
-    touchStart.current = {
-      pageX: event.nativeEvent.pageX,
-      pageY: event.nativeEvent.pageY,
-      startedAt: Date.now(),
-    };
-  };
-
-  const onPageTouchEnd = (event: { nativeEvent: { pageX: number; pageY: number } }) => {
-    const start = touchStart.current;
-    touchStart.current = null;
-    if (!start || closingRef.current) return;
-    const action = classifyReaderTouch({
-      start: { x: start.pageX, y: start.pageY, startedAt: start.startedAt },
-      end: { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY, endedAt: Date.now() },
-      width: pageMetrics.current.viewportWidth,
-      allowSwipe: pageTurnMode === 'tap',
-    });
-    if (action === 'previous' || action === 'next') turnPage(action);
-    else if (action === 'toggle-menu') setShowChrome((visible) => !visible);
-  };
+  const getViewportWidth = useCallback(() => pageMetrics.current.viewportWidth, []);
+  const toggleChrome = useCallback(() => setShowChrome((visible) => !visible), []);
+  const gestureHandlers = useReaderGestures({
+    allowSwipe: pageTurnMode === 'tap',
+    closingRef,
+    getViewportWidth,
+    onTurnPage: turnPage,
+    onToggleMenu: toggleChrome,
+  });
 
   return (
     <View style={[
@@ -592,9 +548,9 @@ export default function ReaderScreen({
           scrollEventThrottle={16}
           scrollEnabled={!closing && pageTurnMode === 'scroll'}
           showsVerticalScrollIndicator={false}
-          onTouchStart={onPageTouchStart}
-          onTouchEnd={onPageTouchEnd}
-          onTouchCancel={() => { touchStart.current = null; }}
+          onTouchStart={gestureHandlers.onPageTouchStart}
+          onTouchEnd={gestureHandlers.onPageTouchEnd}
+          onTouchCancel={gestureHandlers.onPageTouchCancel}
           ListFooterComponent={isStreaming && streamLoading ? <ActivityIndicator color="#b64c3d" /> : null}
         />
       </Animated.View>
@@ -641,110 +597,22 @@ export default function ReaderScreen({
           <Text style={[styles.readerClockBadge, darkMode && styles.readerClockBadgeDark]}>{readerClock}</Text>
         </View>
       )}
-      <Modal visible={showDirectory} transparent animationType="slide" onRequestClose={() => setShowDirectory(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, darkMode && styles.modalCardDark]}>
-            <View style={[styles.modalHeader, darkMode && styles.modalHeaderDark]}>
-              <View>
-                <Text style={[styles.modalTitle, darkMode && styles.textDarkPrimary]}>章节目录</Text>
-                <Text style={[styles.modalCaption, darkMode && styles.textDarkMuted]}>{book.title}</Text>
-              </View>
-              <Pressable style={[styles.closeButton, darkMode && styles.readerControlDark]} onPress={() => setShowDirectory(false)}><Text style={[styles.closeButtonText, darkMode && styles.textDarkSecondary]}>关闭</Text></Pressable>
-            </View>
-            <FlatList
-              style={styles.flexList}
-              data={reader.chapters}
-              keyExtractor={(_, index) => String(index)}
-              showsVerticalScrollIndicator={false}
-              renderItem={({ item, index }) => (
-                <Pressable style={[styles.chapterRow, darkMode && styles.chapterRowDark]} onPress={() => void goChapter(index)} disabled={chapterBusy}>
-                  <Text style={[styles.directoryIndex, darkMode && styles.textDarkMuted, index === chapterIndex && styles.selected]}>{String(index + 1).padStart(2, '0')}</Text>
-                  <Text style={[styles.chapterRowTitle, darkMode && styles.textDarkSecondary, index === chapterIndex && styles.selected]} numberOfLines={1}>{item.title}</Text>
-                  {index === chapterIndex ? <Text style={styles.readingTag}>正在读</Text> : <Text style={styles.chapterRowArrow}>›</Text>}
-                </Pressable>
-              )}
-            />
-          </View>
-        </View>
-      </Modal>
-      <Modal visible={showReaderSettings} transparent animationType="slide" onRequestClose={() => setShowReaderSettings(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.settingsCard, darkMode && styles.modalCardDark]}>
-            <View style={[styles.modalHeader, darkMode && styles.modalHeaderDark]}>
-              <View>
-                <Text style={[styles.modalTitle, darkMode && styles.textDarkPrimary]}>阅读设置</Text>
-                <Text style={[styles.modalCaption, darkMode && styles.textDarkMuted]}>按你的习惯调整阅读体验</Text>
-              </View>
-              <Pressable style={[styles.closeButton, darkMode && styles.readerControlDark]} onPress={() => setShowReaderSettings(false)}><Text style={[styles.closeButtonText, darkMode && styles.textDarkSecondary]}>完成</Text></Pressable>
-            </View>
-            <View style={[styles.previewCard, darkMode && styles.previewCardDark]}>
-              <Text style={[styles.previewEyebrow, darkMode && styles.textDarkMuted]}>阅读预览</Text>
-              <Text style={[styles.previewText, darkMode && styles.chapterBodyDark, { fontSize: Math.min(fontSize, 20), lineHeight: Math.round(Math.min(fontSize, 20) * lineSpacing) }]}>好的故事值得慢慢读。你可以在这里调整文字大小和行间距。</Text>
-            </View>
-            <View style={[styles.settingRow, darkMode && styles.settingRowDark]}>
-              <View style={styles.settingCopy}>
-                <Text style={[styles.settingTitle, darkMode && styles.textDarkPrimary]}>深色模式</Text>
-                <Text style={[styles.settingCaption, darkMode && styles.textDarkMuted]}>夜间阅读时减少屏幕亮度感</Text>
-              </View>
-              <Pressable
-                accessibilityRole="switch"
-                accessibilityState={{ checked: darkMode }}
-                accessibilityLabel="深色模式"
-                style={[styles.themeSwitch, darkMode && styles.themeSwitchOn]}
-                onPress={() => changeReaderPreferences({ darkMode: !darkMode })}
-              >
-                <View style={[styles.themeSwitchThumb, darkMode && styles.themeSwitchThumbOn]} />
-              </Pressable>
-            </View>
-            <View style={styles.settingSection}>
-              <View style={styles.settingSectionHeading}>
-                <Text style={[styles.settingTitle, darkMode && styles.textDarkPrimary]}>字号</Text>
-                <Text style={[styles.settingValue, darkMode && styles.textDarkMuted]}>{fontSize}</Text>
-              </View>
-              <View style={styles.fontAdjustRow}>
-                <Pressable accessibilityLabel="减小字号" style={[styles.adjustButton, darkMode && styles.readerControlDark]} onPress={() => adjustFontSize(-1)}><Text style={[styles.adjustButtonSmall, darkMode && styles.textDarkSecondary]}>A−</Text></Pressable>
-                <View style={[styles.adjustTrack, darkMode && styles.adjustTrackDark]}><View style={[styles.adjustTrackFill, { width: `${((fontSize - 14) / 16) * 100}%` }]} /></View>
-                <Pressable accessibilityLabel="增大字号" style={[styles.adjustButton, darkMode && styles.readerControlDark]} onPress={() => adjustFontSize(1)}><Text style={[styles.adjustButtonLarge, darkMode && styles.textDarkSecondary]}>A＋</Text></Pressable>
-              </View>
-            </View>
-            <View style={styles.settingSection}>
-              <View style={styles.settingSectionHeading}>
-                <Text style={[styles.settingTitle, darkMode && styles.textDarkPrimary]}>行间距</Text>
-                <Text style={[styles.settingValue, darkMode && styles.textDarkMuted]}>{lineSpacing.toFixed(1)}</Text>
-              </View>
-              <View style={styles.spacingOptions}>
-                {([{ value: 1.7, label: '紧凑' }, { value: 1.9, label: '标准' }, { value: 2.1, label: '宽松' }] as const).map((option) => {
-                  const selected = lineSpacing === option.value;
-                  return (
-                    <Pressable key={option.value} style={[styles.spacingOption, darkMode && styles.readerControlDark, selected && styles.spacingOptionSelected, selected && darkMode && styles.spacingOptionSelectedDark]} onPress={() => changeReaderPreferences({ lineSpacing: option.value })}>
-                      <Text style={[styles.spacingOptionTitle, darkMode && styles.textDarkSecondary, selected && styles.spacingOptionTitleSelected]}>{option.label}</Text>
-                      <Text style={[styles.spacingOptionValue, darkMode && styles.textDarkMuted, selected && styles.spacingOptionTitleSelected]}>{option.value.toFixed(1)}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            <View style={styles.settingSection}>
-              <View style={styles.settingSectionHeading}>
-                <Text style={[styles.settingTitle, darkMode && styles.textDarkPrimary]}>翻页方式</Text>
-                <Text style={[styles.settingValue, darkMode && styles.textDarkMuted]}>{pageTurnMode === 'scroll' ? '滚动' : '点击翻页'}</Text>
-              </View>
-              <View style={styles.spacingOptions}>
-                {([{ value: 'scroll', label: '滚动阅读', caption: '上下滑动' }, { value: 'tap', label: '左右翻页', caption: '左右滑动或点边缘' }] as const).map((option) => {
-                  const selected = pageTurnMode === option.value;
-                  return (
-                    <Pressable key={option.value} style={[styles.pageModeOption, darkMode && styles.readerControlDark, selected && styles.spacingOptionSelected, selected && darkMode && styles.spacingOptionSelectedDark]} onPress={() => changeReaderPreferences({ pageTurnMode: option.value })}>
-                      <Text style={[styles.spacingOptionTitle, darkMode && styles.textDarkSecondary, selected && styles.spacingOptionTitleSelected]}>{option.label}</Text>
-                      <Text style={[styles.spacingOptionValue, darkMode && styles.textDarkMuted, selected && styles.spacingOptionTitleSelected]}>{option.caption}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            <Text style={[styles.settingsFootnote, darkMode && styles.textDarkMuted]}>设置会自动保存，并在下次阅读时继续使用</Text>
-          </View>
-        </View>
-      </Modal>
+      <ReaderDirectoryModal
+        visible={showDirectory}
+        bookTitle={book.title}
+        chapters={reader.chapters}
+        chapterIndex={chapterIndex}
+        chapterBusy={chapterBusy}
+        darkMode={darkMode}
+        onClose={() => setShowDirectory(false)}
+        onSelectChapter={(index) => { void goChapter(index); }}
+      />
+      <ReaderSettingsModal
+        visible={showReaderSettings}
+        preferences={preferences}
+        onClose={() => setShowReaderSettings(false)}
+        onChangePreferences={changeReaderPreferences}
+      />
     </View>
   );
 }

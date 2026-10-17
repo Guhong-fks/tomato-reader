@@ -129,7 +129,6 @@ export function parseBiquge345Chapter(raw: string, chapter: string, page: number
     .filter((line) => line && !/^一秒记住【笔趣阁小说网】/.test(line) && titleKey(line) !== titleKey(title)
       && !/^[（(]?\s*第\s*\d+\s*\/\s*\d+\s*页\s*[)）]?$/.test(line)).join('\n\n');
   if (text.length < 100 || DAMAGED.test(text) || /验证码|系统检测到异常|访问过于频繁/.test(text)) throw new Error('笔趣阁345正文无效或损坏');
-  let nextUrl: string | undefined;
   const futurePages = new Map<number, string>();
   for (const anchor of elements(root, (node) => node.tag === 'a' && !!node.attrs.href)) {
     const isNext = /下一页|下页/.test(clean(textContent(anchor)));
@@ -143,7 +142,7 @@ export function parseBiquge345Chapter(raw: string, chapter: string, page: number
     }
   }
   if (futurePages.size && !futurePages.has(page + 1)) throw new Error('笔趣阁345正文分页缺少连续下一页');
-  nextUrl = futurePages.get(page + 1);
+  const nextUrl: string | undefined = futurePages.get(page + 1);
   if (totalPages !== undefined && ((page < totalPages && !nextUrl) || (page === totalPages && nextUrl))) {
     throw new Error('笔趣阁345正文分页不完整，已停止保存');
   }

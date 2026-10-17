@@ -178,7 +178,7 @@ export function parseFsshuChapter(html: string, expectedTitle: string, rawBookId
     return /(^|[\s_-])(ad|ads|advert)([\s_-]|$)/.test(label);
   };
   const copy = (node: HtmlNode): HtmlNode => ({ ...node, children: node.children.filter(child => typeof child === 'string' || !excluded(child)).map(child => typeof child === 'string' ? child : copy(child)) });
-  let text = paragraphText(copy(article)).replace(/第\(\d+\/\d+\)页/g, '').replace(/^(?:笔趣阁|www\.fsshu\.com).*$/gim, '').trim();
+  const text = paragraphText(copy(article)).replace(/第\(\d+\/\d+\)页/g, '').replace(/^(?:笔趣阁|www\.fsshu\.com).*$/gim, '').trim();
   if (text.length < 100 || DAMAGED.test(title + text) || /验证码|正在验证浏览器|访问过于频繁/i.test(text)) throw new Error('笔趣阁（fsshu）正文无效或损坏');
   const chapterPagePattern = new RegExp(`^/biquge/${rawBookId}/${rawChapterId}_[2-9][0-9]?\\.html$`);
   const sameChapterPage = elements(root, node => node.tag === 'a' && !!node.attrs.href).some(anchor => {

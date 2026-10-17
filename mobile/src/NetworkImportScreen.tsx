@@ -37,6 +37,7 @@ import { splitSourceRef } from './sourceIdentity';
 import { groupSearchBooks } from './bookSearchGroups';
 import { inspectWebResource } from './webNovelSources';
 import type { WebPageSnapshot } from './webPageSession';
+import { useWebInspection } from './useWebInspection';
 
 type OnlineReaderRequest = {
   book: Book;
@@ -91,10 +92,16 @@ export default function NetworkImportScreen({
   const [sourceScope, setSourceScope] = useState('all');
   const [sourceSearchStatus, setSourceSearchStatus] = useState<SourceSearchStatus[]>([]);
   const [bookAvailability, setBookAvailability] = useState<Record<string, { state: 'catalog' | 'readable' | 'failed'; count?: number; message?: string }>>({});
-  const [showWebBrowser, setShowWebBrowser] = useState(false);
-  const [browserQuery, setBrowserQuery] = useState('');
-  const [webPreview, setWebPreview] = useState('');
-  const [webVerified, setWebVerified] = useState(false);
+  const {
+    showWebBrowser,
+    browserQuery,
+    webPreview,
+    webVerified,
+    openWebBrowser,
+    closeWebBrowser,
+    resetWebVerification,
+    verifyWebPreview,
+  } = useWebInspection();
   const [searchWarning, setSearchWarning] = useState('');
   const [loadingSources, setLoadingSources] = useState(false);
   const [selectedRemote, setSelectedRemote] = useState<RemoteBook | null>(null);
@@ -141,8 +148,7 @@ export default function NetworkImportScreen({
 
   const browseImportLink = (url: string) => {
     Keyboard.dismiss();
-    setBrowserQuery(url);
-    setShowWebBrowser(true);
+    openWebBrowser(url);
   };
 
   const importedWebBooks = useMemo(() => books.filter((book) => book.officialBookId?.startsWith('web~'))
@@ -160,8 +166,7 @@ export default function NetworkImportScreen({
     setRemoteChapters([]);
     setChapterRangeStart('1');
     setChapterRangeEnd('');
-    setWebPreview('');
-    setWebVerified(false);
+    resetWebVerification();
     setSelectedRemote(book);
     try {
       const catalog = await getBookCatalog(book.id, controller.signal);
@@ -180,8 +185,7 @@ export default function NetworkImportScreen({
       if (!first) throw new Error('目录中没有可试读的章节');
       const preview = await getReaderChapter(book.id, first.id, first.title, controller.signal);
       if (controller.signal.aborted) return;
-      setWebPreview(`试读第 ${catalog.chapters.indexOf(first) + 1} 章 · ${preview.text.length} 字\n${preview.text.slice(0, 240)}`);
-      setWebVerified(true);
+      verifyWebPreview(`试读第 ${catalog.chapters.indexOf(first) + 1} 章 · ${preview.text.length} 字\n${preview.text.slice(0, 240)}`);
       setBookAvailability((current) => ({ ...current, [book.id]: { state: 'readable', count: catalog.chapters.length } }));
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -264,10 +268,10 @@ export default function NetworkImportScreen({
         initialProgress: { chapterIndex: entry.chapterIndex, scrollY: 0, textOffset: 0 },
         initialChapter: entry.initialChapter,
       });
-      setShowWebBrowser(false);
+      closeWebBrowser();
       return;
     }
-    setShowWebBrowser(false);
+    closeWebBrowser();
     await openRemoteBook(entry.book);
   };
 
@@ -387,7 +391,7 @@ export default function NetworkImportScreen({
                 ) : null}
               </View>
               <Pressable style={styles.webSearchButton}
-                disabled={remoteBusy || updatingBook} onPress={() => { setBrowserQuery(remoteQuery); setShowWebBrowser(true); }}>
+                disabled={remoteBusy || updatingBook} onPress={() => openWebBrowser(remoteQuery)}>
                 <Text style={styles.webSearchText}>网页找源 · 搜不到时补充搜索</Text>
               </Pressable>
               <View style={styles.searchRow}>
@@ -520,7 +524,7 @@ export default function NetworkImportScreen({
           )}
         </View>
       </Modal>
-      <WebNovelBrowser visible={showWebBrowser} query={browserQuery} onClose={() => setShowWebBrowser(false)} onInspect={chooseWebResource} />
+      <WebNovelBrowser visible={showWebBrowser} query={browserQuery} onClose={closeWebBrowser} onInspect={chooseWebResource} />
     </>
   );
 }

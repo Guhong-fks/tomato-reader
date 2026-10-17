@@ -61,12 +61,12 @@ function cacheError(action: string, error: unknown): Error {
   return new Error(`章节缓存${action}失败${detail}`);
 }
 
-function cancelled(signal?: AbortSignal): Error {
+function cancelled(): Error {
   return new Error('下载已取消');
 }
 
 function checkCancelled(signal?: AbortSignal): void {
-  if (signal?.aborted) throw cancelled(signal);
+  if (signal?.aborted) throw cancelled();
 }
 
 async function findCache(bookId: string, chapterId: string, parserRevision?: string): Promise<{ file?: File; chapter?: ReaderChapter }> {
@@ -151,7 +151,7 @@ export async function cachedReaderChapter(
     temporary.moveSync(target, { overwrite: true });
   } catch (error) {
     try { if (temporary.exists) temporary.delete(); } catch { /* Preserve the original save error. */ }
-    if (signal?.aborted) throw cancelled(signal);
+    if (signal?.aborted) throw cancelled();
     throw cacheError('保存', error);
   }
   return chapter;

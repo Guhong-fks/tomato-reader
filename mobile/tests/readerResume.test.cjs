@@ -46,6 +46,7 @@ function harness({ streaming = false, scrollY = 1600, textOffset = 0, chapterInd
         if (id === './libraryRepository') return { persistProgress: async (_id, progress) => writes.push({ ...progress }) };
         if (id === './appStyles') return { styles: {} };
         if (id === './readerBenchmark') return { readerBenchmark() {} };
+        if (id === './ReaderDirectoryModal' || id === './ReaderSettingsModal') return { default: () => null };
         return load(id.replace('./', '') + '.ts');
       },
     });

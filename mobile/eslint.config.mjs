@@ -7,10 +7,12 @@ export default tseslint.config(
   },
   {
     files: ['**/*.{ts,tsx}'],
+    extends: [tseslint.configs.recommended],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
         ecmaFeatures: { jsx: true },
+        projectService: true,
         sourceType: 'module',
       },
     },
@@ -18,8 +20,15 @@ export default tseslint.config(
       'react-hooks': reactHooks,
     },
     rules: {
+      '@typescript-eslint/prefer-nullish-coalescing': ['error', { ignorePrimitives: true }],
       'react-hooks/exhaustive-deps': 'error',
       'react-hooks/rules-of-hooks': 'error',
+    },
+  },
+  {
+    files: ['scripts/network-probe.tsx'],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
 );

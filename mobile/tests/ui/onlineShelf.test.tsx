@@ -235,4 +235,31 @@ describe('ReaderScreen shelf actions', () => {
     const button = screen.getByRole('button', { name: '已在书架' });
     expect(button.props.accessibilityState?.disabled).toBe(true);
   });
+
+  test('reader settings persist preference changes and close from the modal', async () => {
+    const props = readerProps();
+    await render(<ReaderScreen {...props} />);
+    await revealReaderMenuAtLatestPosition();
+    await fireEvent.press(screen.getByRole('button', { name: '阅读设置' }));
+
+    expect(screen.getByText('阅读设置')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('switch', { name: '深色模式' }));
+
+    expect(props.onPreferencesChange).toHaveBeenCalledWith({ ...defaultReaderPreferences, darkMode: true });
+    expect(persistReaderPreferences).toHaveBeenCalledWith({ ...defaultReaderPreferences, darkMode: true });
+    await fireEvent.press(screen.getByText('完成'));
+    expect(screen.queryByText('按你的习惯调整阅读体验')).toBeNull();
+  });
+
+  test('directory selection loads the chosen chapter and closes the directory', async () => {
+    await render(<ReaderScreen {...readerProps()} />);
+    await revealReaderMenuAtLatestPosition();
+    await fireEvent.press(screen.getByRole('button', { name: '章节目录' }));
+    expect(screen.getByText('章节目录')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('第一章'));
+
+    expect(await screen.findAllByText('第1章')).toHaveLength(2);
+    expect(screen.queryByText('正在读')).toBeNull();
+  });
 });

@@ -8,10 +8,10 @@ import { parseTianyaIndex, parseTianyaIndexPages, parseTianyaCatalog, parseTiany
 import { biqugeBookIdFromUrl, biqugeBookUrl, biqugeChapterUrl,
   parseBiqugeSearch, parseBiqugeCatalog, parseBiqugeChapter } from './biqugeParser';
 import { webBookFromUrl, webBookCatalog, webReaderChapter } from './webNovelSources';
-import { aaatxtBookIdFromUrl, aaatxtSearch, aaatxtCatalog, aaatxtChapter } from './aaatxtSource';
-import { ixdzs8BookIdFromUrl, ixdzs8Search, ixdzs8Catalog, ixdzs8Chapter } from './ixdzs8Source';
-import { fsshuBookIdFromUrl, fsshuSearch, fsshuCatalog, fsshuChapter } from './fsshuSource';
-import { biquge345BookIdFromUrl, biquge345Search, biquge345Catalog, biquge345Chapter } from './biquge345Source';
+import { aaatxtSearch, aaatxtCatalog, aaatxtChapter } from './aaatxtSource';
+import { ixdzs8Search, ixdzs8Catalog, ixdzs8Chapter } from './ixdzs8Source';
+import { fsshuSearch, fsshuCatalog, fsshuChapter } from './fsshuSource';
+import { biquge345Search, biquge345Catalog, biquge345Chapter } from './biquge345Source';
 import type { SourceSearchStatus } from './tomatoApi';
 export type { SourceSearchStatus } from './tomatoApi';
 
