@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { canonicalWebUrl } from './webNovelParser';
-import { decodeWebPageSnapshot, readySnapshotScript, registerWebPageLoader, snapshotScript, type WebPageSnapshot } from './webPageSession';
+import { decodeWebPageSnapshot, readySnapshotScript, registerWebPageLoader, type WebPageSnapshot } from './webPageSession';
 
 const EMPTY = '<html><body></body></html>';
 let sequence = 0;
@@ -35,7 +35,7 @@ export function WebPageWorker() {
         view.current?.stopLoading(); reject(error);
       };
       const abort = () => finishError(new Error('下载已取消'));
-      const timeout = setTimeout(() => finishError(new Error('网页读取超时，请在“网上找书”中更换资源')), 35000);
+      const timeout = setTimeout(() => finishError(new Error('网页正文或目录未能稳定加载（读取超时），请等待后重试或在“网上找书”中更换资源')), 35000);
       const poll = setInterval(() => {
         if (pending.current?.id === id && pending.current.started)
           view.current?.injectJavaScript(readySnapshotScript(id, url));
@@ -69,7 +69,7 @@ export function WebPageWorker() {
         let finalUrl: string;
         try { finalUrl = canonicalWebUrl(event.nativeEvent.url); } catch { active.reject(new Error('网页地址无效')); return; }
         if (finalUrl !== active.url) { active.reject(new Error('网页跳转到其他地址，请在浏览器打开最终目录重新识别')); return; }
-        setTimeout(() => { if (pending.current?.id === active.id) view.current?.injectJavaScript(snapshotScript(active.id)); }, 650);
+        view.current?.injectJavaScript(readySnapshotScript(active.id, active.url));
       }}
       onError={(event) => { if (pending.current?.started) pending.current.reject(new Error(`网页加载失败：${event.nativeEvent.description}`)); }}
       onHttpError={(event) => { if (pending.current?.started && event.nativeEvent.url === pending.current.url && event.nativeEvent.statusCode >= 400)
@@ -95,7 +95,7 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
   const [inspecting, setInspecting] = useState(false);
   const [error, setError] = useState('');
   const navigationUrl = useRef(uri);
-  const capture = useRef<{ id: string; url: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const capture = useRef<{ id: string; url: string; cleanup: () => void } | null>(null);
   const inspectionController = useRef<AbortController | null>(null);
   const visibleBefore = useRef(false);
   const open = (url: string) => { try { const canonical = canonicalWebUrl(url); Keyboard.dismiss();
@@ -112,12 +112,12 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
       if (/^https?:\/\//i.test(query)) open(query); else search('bing');
     }
     visibleBefore.current = visible;
-    if (!visible && capture.current) { clearTimeout(capture.current.timer); capture.current = null; setInspecting(false); }
+    if (!visible && capture.current) { capture.current.cleanup(); capture.current = null; setInspecting(false); }
   }, [visible, query]);
-  useEffect(() => () => { if (capture.current) clearTimeout(capture.current.timer); inspectionController.current?.abort(); }, []);
+  useEffect(() => () => { if (capture.current) capture.current.cleanup(); inspectionController.current?.abort(); }, []);
   const close = () => {
     inspectionController.current?.abort(); inspectionController.current = null;
-    if (capture.current) clearTimeout(capture.current.timer);
+    if (capture.current) capture.current.cleanup();
     capture.current = null; setInspecting(false); onClose();
   };
   const inspect = () => {
@@ -125,9 +125,17 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
     setError(''); setInspecting(true);
     inspectionController.current = new AbortController();
     const id = requestId();
-    const timer = setTimeout(() => { capture.current = null; setInspecting(false); setError('页面尚未就绪，请等待加载完成再识别'); }, 10000);
-    capture.current = { id, url: navigationUrl.current, timer };
-    view.current?.injectJavaScript(snapshotScript(id));
+    const url = navigationUrl.current;
+    const observe = () => { if (capture.current?.id === id) view.current?.injectJavaScript(readySnapshotScript(id, url)); };
+    const timer = setTimeout(() => {
+      if (capture.current?.id !== id) return;
+      capture.current.cleanup(); capture.current = null;
+      inspectionController.current?.abort(); setInspecting(false);
+      setError('正文或目录未能稳定加载，可能仍在加载或停留在占位页面；请等待后重试或更换来源');
+    }, 35000);
+    const poll = setInterval(observe, 1500);
+    capture.current = { id, url, cleanup: () => { clearTimeout(timer); clearInterval(poll); } };
+    observe();
   };
   return <Modal visible={visible} animationType="slide" onRequestClose={close}>
     <View style={styles.browser}>
@@ -145,7 +153,7 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
           editable={!inspecting} style={styles.address} onSubmitEditing={() => open(address)} returnKeyType="go" />
         <Pressable disabled={inspecting} onPress={() => open(address)} style={styles.button}><Text>前往</Text></Pressable>
       </View>
-      <Text style={styles.caption}>打开小说目录后识别；阅读模式会提取正文，减少广告和页面导航干扰。</Text>
+      <Text style={styles.caption}>打开小说章节或目录后识别；阅读模式会提取正文，减少广告和页面导航干扰。</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {(loading || inspecting) ? <ActivityIndicator color="#b64c3d" /> : null}
       <View style={styles.page} pointerEvents={inspecting ? 'none' : 'auto'}>
@@ -163,20 +171,20 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
             const controller = inspectionController.current;
             try {
               const page = snapshotMessage(event, active.id, active.url); if (!page) return;
-              clearTimeout(active.timer); capture.current = null;
+              active.cleanup(); capture.current = null;
               if (!controller || controller.signal.aborted) return;
               await onInspect(page, controller.signal);
             } catch (error) {
               if (inspectionController.current !== controller) return;
-              clearTimeout(active.timer); capture.current = null;
+              active.cleanup(); capture.current = null;
               setError(error instanceof Error ? error.message : '目录识别失败');
             }
             finally { if (inspectionController.current === controller && !capture.current) setInspecting(false); }
           }} />
       </View>
-      <Pressable accessibilityLabel="识别当前目录" disabled={inspecting} onPress={inspect}
+      <Pressable accessibilityLabel="识别当前章节或目录" disabled={inspecting} onPress={inspect}
         style={[styles.inspect, inspecting && { opacity: 0.5 }]}>
-        <Text style={styles.inspectText}>{inspecting ? '正在识别目录…' : '识别目录 · 在线阅读或下载'}</Text>
+        <Text style={styles.inspectText}>{inspecting ? '正在识别章节或目录…' : '识别章节或目录 · 在线阅读或下载'}</Text>
       </Pressable>
     </View>
   </Modal>;

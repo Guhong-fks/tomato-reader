@@ -129,7 +129,7 @@ export async function downloadTomatoBook(options: DownloadTomatoBookOptions): Pr
       if (committed.officialBookId !== officialBookId) throw new Error('下载任务与书架记录不匹配');
       return { book: committed };
     }
-    if (existingBooks.some((book) => book.officialBookId === officialBookId)) {
+    if (existingBooks.some((book) => book.readingMode !== 'online' && book.officialBookId === officialBookId)) {
       throw new Error('这本小说已在书架中，请使用书架上的“更新”继续下载');
     }
     const id = options.localBookId ?? createLocalId();
@@ -268,6 +268,7 @@ export async function appendTomatoChapters(
 /** SQLite's committed chapter count chooses the file to restore after interruption. */
 export async function recoverTomatoUpdates(books: Book[]): Promise<void> {
   for (const book of books) {
+    if (book.readingMode === 'online') continue;
     const backup = new File(`${book.uri}.update-backup`);
     const backupTemp = new File(`${backup.uri}.tmp`);
     const original = new File(`${book.uri}.update-original`);

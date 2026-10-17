@@ -3,6 +3,7 @@ import { sourceRef, splitSourceRef } from './sourceIdentity';
 import { nativeRequestText } from './nativeHttp';
 import { canonicalWebUrl, parseWebCatalog, parseWebChapter } from './webNovelParser';
 import { requestWebPage, type WebPageSnapshot } from './webPageSession';
+import { elements, parseHtml, textContent } from './htmlTree';
 
 const catalogs = new Map<string, { expires: number; value: RemoteCatalog }>();
 const MAX_CATALOG_PAGES = 50;
@@ -130,6 +131,68 @@ export async function inspectWebCatalog(snapshot: WebPageSnapshot, signal?: Abor
   return { ...book, title: catalog.title, author: catalog.author || '' };
 }
 
+type WebResourceEntry = {
+  book: RemoteBook;
+  catalog: RemoteCatalog;
+  chapterIndex?: number;
+  initialChapter?: { title: string; text: string };
+};
+
+/** Catalog links are hints only: membership is proved against the complete catalog. */
+export async function inspectWebResource(snapshot: WebPageSnapshot, signal?: AbortSignal): Promise<WebResourceEntry> {
+  if (signal?.aborted) throw new Error('下载已取消');
+  const currentUrl = canonicalWebUrl(snapshot.url);
+  let body: ReturnType<typeof parseWebChapter>;
+  try { body = parseWebChapter(snapshot.html, currentUrl, ''); }
+  catch (bodyError) {
+    // A genuine directory has no readable body; preserve its existing entry flow.
+    try { parseWebCatalog(snapshot.html, currentUrl); }
+    catch { throw bodyError; }
+    const book = await inspectWebCatalog(snapshot, signal);
+    return { book, catalog: await webBookCatalog(book.id, signal) };
+  }
+  // A density fallback can also find a book synopsis on a real directory page.
+  // Do not reinterpret that synopsis as a chapter just because it is long.
+  if (!/第\s*[\d零〇一二三四五六七八九十百千万两廿卅]+\s*[章节回卷篇部集]|^(?:序章|序言|楔子|引子|前言|后记|番外)/.test(body.title) || /章节列表|章节目录|全部章节/.test(body.title)) {
+    let directory: ReturnType<typeof parseWebCatalog> | undefined;
+    try { directory = parseWebCatalog(snapshot.html, currentUrl); } catch { /* Not a directory. */ }
+    if (directory) {
+      const book = await inspectWebCatalog(snapshot, signal);
+      return { book, catalog: await webBookCatalog(book.id, signal) };
+    }
+  }
+  const root = parseHtml(snapshot.html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ''));
+  const candidates = new Set<string>();
+  for (const node of elements(root, (node) => node.tag === 'a' || node.tag === 'meta')) {
+    const isMeta = node.tag === 'meta' && /^(?:og:novel:read_url|og:novel:book_url)$/i.test(node.attrs.property ?? node.attrs.name ?? '');
+    if (!isMeta && (node.tag !== 'a' || !/^(?:返回|回到|查看|全部|章节|小说|本书|书籍|回)?\s*(?:目录|章节目录|全部章节|目\s*录)\s*[»›>]*$/.test(textContent(node)))) continue;
+    try {
+      const url = canonicalWebUrl(isMeta ? node.attrs.content : node.attrs.href, currentUrl);
+      if (url !== currentUrl && new URL(url).origin === new URL(currentUrl).origin && candidates.size < 8) candidates.add(url);
+    } catch { /* Ignore non-web, private, credentialed and foreign hints. */ }
+  }
+  if (!candidates.size) throw new Error('已识别正文，但未找到可验证的目录链接，请打开本书目录后重试');
+  for (const url of candidates) {
+    if (signal?.aborted) throw new Error('下载已取消');
+    let catalog: RemoteCatalog;
+    try {
+      const first = await loadParsedPage(url, parseWebCatalog, signal);
+      catalog = await completeCatalog(first.snapshot, signal, first.parsed);
+    } catch (error) {
+      if (isCancellation(error, signal)) throw new Error('下载已取消');
+      continue;
+    }
+    const chapterIndex = catalog.chapters.findIndex((chapter) => urlFromId(chapter.id) === currentUrl);
+    if (chapterIndex < 0 || !webChapterTitleMatches(catalog.chapters[chapterIndex].title, body.title)) continue;
+    const initialChapter = await completeReaderChapter(catalog.chapters[chapterIndex], signal, snapshot);
+    if (signal?.aborted) throw new Error('下载已取消');
+    const book = { ...webBookFromUrl(url), title: catalog.title, author: catalog.author || '' };
+    saveCatalog(book.id, catalog);
+    return { book, catalog, chapterIndex, initialChapter };
+  }
+  throw new Error('无法确认当前章节属于所发现的目录，已停止进入阅读；请打开本书目录后重试');
+}
+
 export async function webBookCatalog(id: string, signal?: AbortSignal): Promise<RemoteCatalog> {
   if (signal?.aborted) throw new Error('下载已取消');
   const url = urlFromId(id);
@@ -147,19 +210,32 @@ export async function webReaderChapter(bookId: string, chapterId: string, title:
   const catalog = await webBookCatalog(bookId, signal);
   const catalogChapter = catalog.chapters.find((chapter) => chapter.id === chapterId);
   if (!catalogChapter) throw new Error('请求的章节不属于此小说');
+  return completeReaderChapter(catalogChapter, signal);
+}
+
+async function completeReaderChapter(catalogChapter: RemoteCatalog['chapters'][number], signal?: AbortSignal, first?: WebPageSnapshot) {
+  const url = urlFromId(catalogChapter.id);
   const seen = new Set<string>();
   const texts: string[] = [];
   let next: string | undefined = url, chapterTitle = '';
+  let expectedPages: number | undefined;
   while (next) {
     if (signal?.aborted) throw new Error('下载已取消');
     if (seen.has(next) || seen.size >= 50) throw new Error('正文分页重复或超过 50 页，已停止保存');
     seen.add(next);
-    const { parsed: chapter }: ParsedPage<ReturnType<typeof parseWebChapter>> = await loadParsedPage(next,
-      (html, pageUrl) => parseWebChapter(html, pageUrl, catalogChapter.title || title), signal);
+    const chapter: ReturnType<typeof parseWebChapter> = first && next === url
+      ? parseWebChapter(first.html, first.url, catalogChapter.title)
+      : (await loadParsedPage(next, (html, pageUrl) => parseWebChapter(html, pageUrl, catalogChapter.title), signal)).parsed;
     if (!webChapterTitleMatches(catalogChapter.title, chapter.title)) {
       throw new Error('正文章节与目录不一致，已停止保存');
     }
     if (chapterTitle && chapter.title !== chapterTitle) throw new Error('正文分页章节名不一致，已停止保存');
+    if (chapter.pageCount !== undefined) {
+      if (expectedPages !== undefined && expectedPages !== chapter.pageCount) throw new Error('正文分页总页数变化，无法确认完整章节');
+      expectedPages = chapter.pageCount;
+    }
+    if (expectedPages !== undefined && (seen.size > expectedPages ||
+      (seen.size < expectedPages) !== !!chapter.nextPageUrl)) throw new Error('正文分页未达到声明页数，无法确认完整章节');
     chapterTitle = chapter.title;
     texts.push(chapter.text);
     next = chapter.nextPageUrl;

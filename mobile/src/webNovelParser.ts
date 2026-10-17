@@ -9,7 +9,7 @@ const BODY_SKIP_WORDS = /(?:^|[\s_-])(catalog|chapterlist|chapter-list|book_list
 
 export type WebChapterRef = { url: string; title: string };
 export type WebCatalog = { title: string; author: string; chapters: WebChapterRef[]; pageUrls: string[] };
-export type WebChapter = { title: string; text: string; nextPageUrl?: string };
+export type WebChapter = { title: string; text: string; nextPageUrl?: string; pageNumber?: number; pageCount?: number };
 
 function isPrivateIpv4(host: string): boolean {
   const nums = host.split('.').map(Number);
@@ -59,9 +59,14 @@ function nodeLabel(node: HtmlNode): string {
   return `${node.attrs.id ?? ''} ${node.attrs.class ?? ''} ${node.attrs.role ?? ''} ${node.attrs['aria-label'] ?? ''} ${node.attrs.title ?? ''}`;
 }
 
+function hiddenNode(node: HtmlNode): boolean {
+  return Object.prototype.hasOwnProperty.call(node.attrs, 'hidden') || node.attrs['aria-hidden']?.toLowerCase() === 'true' ||
+    /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!important\s*)?(?:;|$)/i.test(node.attrs.style ?? '');
+}
+
 function forbiddenAncestor(node: HtmlNode): boolean {
   for (let current: HtmlNode | undefined = node; current; current = current.parent) {
-    if (DROP_TAGS.has(current.tag) || SKIP_WORDS.test(nodeLabel(current))) return true;
+    if (hiddenNode(current) || DROP_TAGS.has(current.tag) || SKIP_WORDS.test(nodeLabel(current))) return true;
     if (current.tag === 'body' || current.tag === '#root') break;
   }
   return false;
@@ -276,7 +281,16 @@ export function parseWebCatalog(html: string, inputUrl: string): WebCatalog {
 }
 
 function bodyExcluded(node: HtmlNode): boolean {
-  return DROP_TAGS.has(node.tag) || SKIP_WORDS.test(nodeLabel(node)) || BODY_SKIP_WORDS.test(nodeLabel(node)) ||
+  if (node.tag === 'a') {
+    const label = clean(textContent(node));
+    if (/^(?:上一章|下一章|上一页|下一页|返回目录|章节目录|目录|返回书架|加入书签|投推荐票|next|previous)$/i.test(label)) return true;
+    // Keep links embedded in prose; reject standalone link menus and lists.
+    let parent = node.parent;
+    while (parent && ['span', 'em', 'strong', 'b', 'i'].includes(parent.tag)) parent = parent.parent;
+    const surrounding = parent?.children.filter((child) => typeof child === 'string').join('') ?? '';
+    if (!/[\p{L}\p{N}]/u.test(surrounding) || !/[。！？.!?，,]/.test(surrounding)) return true;
+  }
+  return hiddenNode(node) || DROP_TAGS.has(node.tag) || SKIP_WORDS.test(nodeLabel(node)) || BODY_SKIP_WORDS.test(nodeLabel(node)) ||
     ['h1', 'h2', 'h3', 'h4', 'title', 'meta', 'link'].includes(node.tag);
 }
 
@@ -292,7 +306,9 @@ function collectBody(node: HtmlNode): string {
     }
   }
   return parts.join('').replace(/\u00a0/g, ' ').replace(/[\t\f\v ]+/g, ' ')
-    .replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    .replace(/ *\n */g, '\n').split('\n')
+    .filter((line) => !/^(?:请收藏本站|请记住本站|下载\s*APP|本章未完.*(?:下一页|继续阅读))/i.test(line.trim()))
+    .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function contentContainers(root: HtmlNode): HtmlNode[] {
@@ -303,30 +319,79 @@ function contentContainers(root: HtmlNode): HtmlNode[] {
       classes.some((name) => ['read-content', 'readcontent', 'chapter-content', 'chaptercontent', 'booktxt', 'content-main'].includes(name)) ||
       node.tag === 'article';
   }).filter((node) => !forbiddenAncestor(node));
-  return explicit.sort((a, b) => collectBody(b).length - collectBody(a).length);
+  if (explicit.length) return explicit.sort((a, b) => collectBody(b).length - collectBody(a).length);
+  // Unknown layouts must contain prose, not just a large cluster of links.
+  return elements(root, (node) => ['div', 'section', 'main'].includes(node.tag) && !forbiddenAncestor(node) && !bodyExcluded(node))
+    .map((node) => {
+      const paragraphs = collectBody(node).split(/\n+/).filter((part) => part.length >= 40 && /[。！？.!?，,]/.test(part));
+      const proseLength = paragraphs.join('').length;
+      const rawLength = textContent(node).length;
+      const linkLength = elements(node, (child) => child.tag === 'a').reduce((sum, child) => sum + textContent(child).length, 0);
+      return { node, proseLength, score: proseLength * (1 - linkLength / Math.max(1, rawLength)) };
+    })
+    .filter((candidate) => candidate.proseLength >= 80 && candidate.score >= 80)
+    .sort((a, b) => b.score - a.score || nodeDepth(b.node) - nodeDepth(a.node))
+    .map((candidate) => candidate.node);
 }
 
-function chapterNextPage(root: HtmlNode, currentUrl: string): string | undefined {
+function chapterNextPage(root: HtmlNode, currentUrl: string, title: string): Pick<WebChapter, 'nextPageUrl' | 'pageNumber' | 'pageCount'> {
   const current = new URL(currentUrl);
   const pathMatch = current.pathname.match(/^(.*\/)([^/]+?)(?:_(\d+))?\.html$/i);
-  if (!pathMatch) return undefined;
-  const directory = pathMatch[1];
-  const chapter = pathMatch[2];
-  const currentPage = Number(pathMatch[3] ?? 1);
-  for (const anchor of elements(root, (node) => node.tag === 'a' && !!node.attrs.href && !forbiddenAncestor(node))) {
-    const id = (anchor.attrs.id ?? '').toLowerCase();
-    const label = `${anchor.attrs.class ?? ''} ${anchor.attrs.title ?? ''} ${textContent(anchor)}`.toLowerCase();
-    if (!(id === 'next' || id === 'next1' || id === 'nextpage' || /(下一页|next[-_ ]?page)/i.test(label))) continue;
-    const resolved = sameOriginUrl(anchor.attrs.href, currentUrl, current.origin);
-    if (!resolved) continue;
-    const candidate = new URL(resolved);
-    const match = candidate.pathname.match(/^(.*\/)([^/]+)_(\d+)\.html$/i);
-    if (!match || match[1] !== directory || match[2] !== chapter) continue;
-    const page = Number(match[3]);
-    if (page < 2 || page > 50 || page <= currentPage) continue;
-    return resolved;
+  const currentPage = Number(pathMatch?.[3] ?? 1);
+  let nextPage: string | undefined;
+  let futurePageEvidence = false;
+  for (const anchor of elements(root, (node) => ['a', 'button'].includes(node.tag) || node.attrs.role === 'link' || !!node.attrs.onclick)) {
+    const label = clean(textContent(anchor));
+    const marker = `${anchor.attrs.id ?? ''} ${anchor.attrs.class ?? ''} ${anchor.attrs.title ?? ''} ${anchor.attrs.rel ?? ''}`;
+    if (/^(?:下一章|下章|目录|返回目录|章节目录|next\s+chapter)$/i.test(label)) continue;
+    let hidden = false;
+    let inPager = false;
+    for (let node: HtmlNode | undefined = anchor; node; node = node.parent) {
+      if (hiddenNode(node) || ['script', 'style', 'noscript'].includes(node.tag) || SKIP_WORDS.test(nodeLabel(node))) { hidden = true; break; }
+      if (/(?:^|[\s_-])(?:pagination|pager|pagebar|pages)(?:$|[\s_-])/i.test(nodeLabel(node))) inPager = true;
+    }
+    if (hidden) continue;
+    const explicitNext = /(?:下一页|下页|next[-_ ]?page)/i.test(`${marker} ${label}`) ||
+      /^(?:next|›|»|>+)$/i.test(label) || /(?:^|\s)(?:next|next1|nextpage)(?:$|\s)/i.test(marker);
+    const resolved = anchor.attrs.href ? sameOriginUrl(anchor.attrs.href, currentUrl, current.origin) : undefined;
+    const candidate = resolved ? new URL(resolved) : undefined;
+    const match = candidate?.pathname.match(/^(.*\/)([^/]+)_(\d+)\.html$/i);
+    const sameChapter = !!(match && pathMatch && match[1] === pathMatch[1] && match[2] === pathMatch[2]);
+    const numbered = /^\d+$/.test(label) && (inPager || sameChapter);
+    if (!explicitNext && !numbered) continue;
+    if (!explicitNext && numbered && Number(label) <= currentPage) continue;
+    if (!resolved || !anchor.attrs.href || anchor.attrs.href.trim().startsWith('#') || !pathMatch || current.search) {
+      throw new Error('章节分页格式不支持，无法确认正文完整');
+    }
+    if (!sameChapter || !match || candidate?.search || Number(match[3]) > 50) {
+      throw new Error('章节分页格式不支持，无法确认正文完整');
+    }
+    if (!explicitNext && Number(match[3]) > currentPage + 1) { futurePageEvidence = true; continue; }
+    if (Number(match[3]) !== currentPage + 1 ||
+      (nextPage && nextPage !== resolved)) throw new Error('章节分页顺序不支持，无法确认正文完整');
+    nextPage = resolved;
   }
-  return undefined;
+  const unfinished = elements(root, (node) => ['p', 'div', 'span'].includes(node.tag) && !forbiddenAncestor(node))
+    .some((node) => /本章未完[^。\n]{0,40}(?:下一页|继续阅读)/.test(node.children.filter((child) => typeof child === 'string').join('')));
+  if (!nextPage && (futurePageEvidence || unfinished)) throw new Error('章节分页无法完整识别，正文可能未完');
+  const titleTexts = [title, ...elements(root, (node) => node.tag === 'title' ||
+    (['h1', 'h2'].includes(node.tag) && !ignoredTitleHeading(node) && !forbiddenAncestor(node))).map(textContent)];
+  const counts = titleTexts.flatMap((value) => [...value.matchAll(/[（(]\s*(\d+)\s*\/\s*(\d+)\s*[）)]/g)]);
+  let expectedTotal: number | undefined;
+  for (const count of counts) {
+    const position = Number(count[1]);
+    const total = Number(count[2]);
+    if (!pathMatch || current.search || position !== currentPage || position < 1 || position > total || total > 50 ||
+      (expectedTotal !== undefined && total !== expectedTotal) || (position < total) !== !!nextPage) {
+      throw new Error('章节分页页数不一致，无法确认正文完整');
+    }
+    expectedTotal = total;
+  }
+  return {
+    ...(nextPage ? { nextPageUrl: nextPage } : {}),
+    ...(pathMatch ? { pageNumber: currentPage } : {}),
+    ...(expectedTotal !== undefined ? { pageCount: expectedTotal } : {}),
+  };
 }
 
 export function parseWebChapter(html: string, inputUrl: string, fallbackTitle: string): WebChapter {
@@ -338,8 +403,8 @@ export function parseWebChapter(html: string, inputUrl: string, fallbackTitle: s
   const text = collectBody(content).replace(/\n{3,}/g, '\n\n').trim();
   if (PRIVATE_USE.test(text) || text.length < 80) throw new Error('正文为空、过短或含无效字符');
   let title = chapterTitleFrom(root, content, fallbackTitle);
+  const pagination = chapterNextPage(root, url, title);
   title = title.replace(/\s*[（(]\d+\/\d+[）)]\s*$/, '').replace(/\s*第\(\d+\/\d+\)页\s*$/, '').trim();
   if (!title || PRIVATE_USE.test(title)) throw new Error('章节缺少有效标题');
-  const nextPageUrl = chapterNextPage(root, url);
-  return nextPageUrl ? { title, text, nextPageUrl } : { title, text };
+  return { title, text, ...pagination };
 }

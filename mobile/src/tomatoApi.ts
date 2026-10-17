@@ -98,7 +98,7 @@ export async function getReaderChapter(
 ): Promise<DecodedReaderChapter> {
   return cachedReaderChapter(bookId, chapterId, fallbackTitle, signal,
     () => fetchReaderChapter(bookId, chapterId, fallbackTitle, signal),
-    bookId.startsWith('web~') ? 'web-title-checked-v1' : undefined);
+    bookId.startsWith('web~') ? 'web-complete-body-v2' : undefined);
 }
 
 async function fetchReaderChapter(bookId: string, chapterId: string, fallbackTitle: string, signal?: AbortSignal): Promise<DecodedReaderChapter> {

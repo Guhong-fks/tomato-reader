@@ -5,15 +5,88 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const ts = require('typescript');
 
-function loadSession() {
+function loadSession(bindings = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../src/webPageSession.ts'), 'utf8');
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const result = { exports: {} };
-  vm.runInNewContext(code, { exports: result.exports, module: result, URL, Error, JSON });
+  vm.runInNewContext(code, { exports: result.exports, module: result, URL, Error, JSON, ...bindings });
   return result.exports;
 }
+
+function browserHarness(component) {
+  let now = 100000, sequence = 0;
+  const timers = new Map(), scripts = [], effects = [];
+  const bindings = { Date: { now: () => now }, AbortController,
+    setTimeout(fn, ms) { const id = ++sequence; timers.set(id, { fn, at: now + ms }); return id; },
+    setInterval(fn, ms) { const id = ++sequence; timers.set(id, { fn, at: now + ms, interval: ms }); return id; },
+    clearTimeout: (id) => timers.delete(id), clearInterval: (id) => timers.delete(id) };
+  const session = loadSession(bindings);
+  const react = { useRef: (current) => ({ current }), useState: (value) => [value, () => {}],
+    useEffect: (fn) => effects.push(fn), createElement(type, props, ...children) {
+      if (type === 'WebView' && props.ref) props.ref.current = { injectJavaScript: (script) => scripts.push(script), stopLoading() {} };
+      return { type, props: props || {}, children };
+    } };
+  const result = { exports: {} };
+  const source = fs.readFileSync(path.join(__dirname, '../src/WebNovelBrowser.tsx'), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText, {
+    ...bindings, exports: result.exports, module: result, require(name) {
+      if (name === 'react') return react;
+      if (name === 'react-native-webview') return { WebView: 'WebView' };
+      if (name === 'react-native') return { ...Object.fromEntries(['ActivityIndicator','Modal','Pressable','Text','TextInput','View'].map((n) => [n,n])),
+        StyleSheet: { create: (s) => s }, Keyboard: { dismiss() {} } };
+      if (name === './webPageSession') return session;
+      if (name === './webNovelParser') return { canonicalWebUrl: (url) => new URL(url).href };
+      throw new Error(name);
+    } });
+  const tree = component === 'worker' ? result.exports.WebPageWorker() : result.exports.default({ visible: true, query: '', onClose() {}, onInspect: async () => {} });
+  const cleanups = effects.map((fn) => fn());
+  const nodes = [];
+  function walk(node) { if (!node || typeof node !== 'object') return; nodes.push(node); (node.children || []).flat().forEach(walk); }
+  walk(tree);
+  return { session, scripts, timers, nodes, web: nodes.find((n) => n.type === 'WebView').props,
+    unmount() { cleanups.forEach((fn) => fn?.()); },
+    tick(ms) { const target = now + ms; while (true) {
+      const next = [...timers].sort((a,b) => a[1].at-b[1].at)[0];
+      if (!next || next[1].at > target) break;
+      now = next[1].at; if (next[1].interval) next[1].at += next[1].interval; else timers.delete(next[0]); next[1].fn();
+    } now = target; } };
+}
+
+test('worker load-end cannot bypass stability and cancellation clears all host timers', async () => {
+  const app = browserHarness('worker'), controller = new AbortController();
+  const url = 'https://example.com/book/1.html';
+  const result = app.session.requestWebPage(url, controller.signal);
+  const rejected = assert.rejects(result, /下载已取消/);
+  app.tick(0);
+  app.web.onLoadStart({ nativeEvent: { url } });
+  app.web.onLoadEnd({ nativeEvent: { url } });
+  app.tick(650);
+  assert.ok(app.scripts.length > 0);
+  const page = renderedPage();
+  app.scripts.forEach((script) => vm.runInNewContext(script, page.scope));
+  assert.equal(page.messages.length, 0, 'load-end must observe stability, never emit immediately');
+  controller.abort(); await rejected;
+  assert.equal(app.timers.size, 0);
+  const count = app.scripts.length; app.tick(40000); assert.equal(app.scripts.length, count);
+  app.unmount();
+});
+
+test('visible inspection polls stable content and close cancels every host timer', () => {
+  const app = browserHarness('visible');
+  const inspect = app.nodes.find((n) => n.type === 'Pressable' && n.props.accessibilityLabel?.startsWith('识别当前'));
+  inspect.props.onPress();
+  const page = renderedPage(); page.scope.location.href = 'https://www.bing.com/';
+  app.scripts.forEach((script) => vm.runInNewContext(script, page.scope));
+  assert.equal(page.messages.length, 0, 'visible inspection must not take an immediate snapshot');
+  const count = app.scripts.length;
+  app.tick(1500); assert.ok(app.scripts.length > count, 'visible inspection must repeat observations');
+  app.nodes.find((n) => n.props.accessibilityLabel === '关闭网页搜索').props.onPress();
+  assert.equal(app.timers.size, 0);
+  app.unmount();
+});
 
 test('snapshot accepts Android sender origins while retaining the exact top-level URL check', () => {
   const session = loadSession();
@@ -26,23 +99,101 @@ test('snapshot accepts Android sender origins while retaining the exact top-leve
   assert.throws(() => session.decodeWebPageSnapshot(data, 'capture-1', 'https://example.com', 'https://example.com/another-book/'), /地址不一致/);
 });
 
-test('ready snapshot waits for a parsed document and refuses old or redirected pages', () => {
-  const session = loadSession();
-  const script = session.readySnapshotScript('ready-1', 'https://example.com/book/1.html');
+function renderedPage() {
+  let now = 0;
   const messages = [];
-  const scope = { document: { readyState: 'loading', documentElement: { outerHTML: '<p>完整正文</p>' } },
+  const body = { innerText: '完整正文。'.repeat(100), cloneNode() { return this; }, querySelectorAll() { return []; } };
+  const scope = { Date: { now: () => now }, document: { readyState: 'interactive', body,
+    querySelectorAll: () => [body], documentElement: { outerHTML: '<p>完整正文</p>' } },
     location: { href: 'https://example.com/book/1.html' },
     window: { ReactNativeWebView: { postMessage: (message) => messages.push(JSON.parse(message)) } } };
-  vm.runInNewContext(script, scope);
-  assert.equal(messages.length, 0);
-  scope.document.readyState = 'interactive';
-  scope.location.href = 'https://example.com/advert';
-  vm.runInNewContext(script, scope);
-  assert.equal(messages.length, 0);
-  scope.location.href = 'https://example.com/book/1.html#text';
-  vm.runInNewContext(script, scope);
-  assert.equal(messages.length, 1);
-  assert.equal(messages[0].html, '<p>完整正文</p>');
+  const session = loadSession();
+  return { scope, body, messages, observe(time, id = 'ready-1') {
+    now = time;
+    vm.runInNewContext(session.readySnapshotScript(id, 'https://example.com/book/1.html'), scope);
+  } };
+}
+
+test('ready snapshot waits for repeated stable rendered text, not mutating HTML', () => {
+  const page = renderedPage();
+  page.observe(0);
+  assert.equal(page.messages.length, 0, 'interactive is not sufficient');
+  page.body.innerText += '新段落。'.repeat(40);
+  page.observe(1500);
+  page.body.innerText += '最后段落。'.repeat(40);
+  page.observe(3000);
+  assert.equal(page.messages.length, 0, 'growing body must not emit');
+  page.scope.document.documentElement.outerHTML = '<p>final body</p><aside>rotating ad</aside>';
+  page.observe(4500);
+  assert.equal(page.messages.length, 0);
+  page.scope.document.documentElement.outerHTML += '<aside>another ad</aside>';
+  page.observe(6000);
+  assert.equal(page.messages.length, 1);
+  assert.equal(page.messages[0].html, page.scope.document.documentElement.outerHTML);
+  page.observe(7500);
+  assert.equal(page.messages.length, 1, 'one emission per capture');
+});
+
+test('stable loading placeholders are not captured as chapter content', () => {
+  const page = renderedPage();
+  page.body.innerText = '正文加载中，请稍候…';
+  page.observe(0); page.observe(1500); page.observe(3000);
+  assert.equal(page.messages.length, 0);
+  page.body.innerText = '真正正文。'.repeat(100);
+  page.observe(4500); page.observe(6000); page.observe(7500);
+  assert.equal(page.messages.length, 1);
+});
+
+test('loading words inside novel prose are content, not loading placeholders', () => {
+  const page = renderedPage();
+  page.body.innerText = '他看到屏幕正在加载中，于是坐下来等候。';
+  page.observe(0); page.observe(1500); page.observe(3000);
+  assert.equal(page.messages.length, 1);
+});
+
+test('known reader containers stabilize independently of changing page ads', () => {
+  for (const selector of ['#nr', '#readcontent', '.readcontent', '.content-main']) {
+    const page = renderedPage();
+    const reader = { innerText: '章节正文。'.repeat(100), querySelectorAll: () => [] };
+    page.scope.document.querySelectorAll = (selectors) => selectors.split(',').includes(selector) ? [reader] : [];
+    page.observe(0);
+    page.body.innerText += '广告一'; page.observe(1500);
+    page.body.innerText += '广告二'; page.observe(3000);
+    assert.equal(page.messages.length, 1, selector);
+  }
+});
+
+test('redirects, document loading and new request identities restart the stability window', () => {
+  const page = renderedPage();
+  page.observe(0); page.observe(1500);
+  page.scope.location.href = 'https://example.com/advert'; page.observe(3000);
+  page.scope.location.href = 'https://example.com/book/1.html#text'; page.observe(4500);
+  assert.equal(page.messages.length, 0);
+  page.observe(6000); page.observe(7500);
+  assert.equal(page.messages.length, 1);
+  page.observe(9000, 'new-request'); page.observe(10500, 'new-request');
+  assert.equal(page.messages.length, 1);
+  page.scope.document.readyState = 'loading'; page.observe(12000, 'new-request');
+  page.scope.document.readyState = 'interactive'; page.observe(13500, 'new-request'); page.observe(15000, 'new-request');
+  assert.equal(page.messages.length, 1);
+  page.observe(16500, 'new-request'); assert.equal(page.messages.length, 2);
+});
+
+test('worker and visible stable waits are bounded and clear polling on timeout', async () => {
+  const app = browserHarness('worker');
+  const result = app.session.requestWebPage('https://example.com/book/1.html');
+  const rejected = assert.rejects(result, /正文|目录|稳定/);
+  app.tick(35000); await rejected; assert.equal(app.timers.size, 0); app.unmount();
+  const browser = browserHarness('visible');
+  browser.nodes.find((n) => n.props.accessibilityLabel?.startsWith('识别当前')).props.onPress();
+  browser.tick(35000); assert.equal(browser.timers.size, 0); browser.unmount();
+});
+
+test('browser entry copy allows either a chapter or a catalog', () => {
+  const app = browserHarness('visible');
+  assert.ok(app.nodes.some((n) => n.props.accessibilityLabel === '识别当前章节或目录'));
+  assert.ok(app.nodes.some((n) => n.type === 'Text' && n.children.some((text) => typeof text === 'string' && /章节.*目录/.test(text))));
+  app.unmount();
 });
 
 test('loader registration, replacement and unregister only clears its own handler', async () => {

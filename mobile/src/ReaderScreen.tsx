@@ -31,6 +31,8 @@ type ReaderScreenProps = {
   initialChapter: BookReaderChapter;
   initialPreferences: ReaderPreferences;
   sourceLabel?: string;
+  isOnShelf?: boolean;
+  onAddToShelf?(): Promise<void>;
   error: string;
   onClose(): void;
   onError(error: string): void;
@@ -43,6 +45,8 @@ export default function ReaderScreen({
   initialProgress,
   initialChapter,
   initialPreferences,
+  isOnShelf,
+  onAddToShelf,
   error,
   onClose,
   onError,
@@ -54,7 +58,6 @@ export default function ReaderScreen({
     : insets.top;
   const [chapterIndex, setChapterIndex] = useState(initialProgress.chapterIndex);
   const [currentChapter, setCurrentChapter] = useState(initialChapter);
-  const [restoreY, setRestoreY] = useState(initialProgress.scrollY);
   const [preferences, setPreferences] = useState(initialPreferences ?? defaultReaderPreferences);
   const [showDirectory, setShowDirectory] = useState(false);
   const [showReaderSettings, setShowReaderSettings] = useState(false);
@@ -62,6 +65,8 @@ export default function ReaderScreen({
   const [readerClock, setReaderClock] = useState(() => formatReaderClock(new Date()));
   const [chapterBusy, setChapterBusy] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [addingToShelf, setAddingToShelf] = useState(false);
+  const shelfSaveInFlight = useRef(false);
   const [progressSaveStatus, setProgressSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [streamBlocks, setStreamBlocks] = useState<ReaderBlock[]>(() => reader.loadNextTextWindow
     ? createReaderBlocks(initialChapter.text, initialChapter.textOffset ?? initialChapter.startTextOffset ?? initialProgress.textOffset ?? 0, initialChapter.crlfOffsets) : []);
@@ -82,7 +87,10 @@ export default function ReaderScreen({
   const streamLoadingRef = useRef(false);
   const readerGeneration = useRef(0);
   const restoreTargetY = useRef(initialProgress.scrollY);
-  const restorePending = useRef(Boolean(reader.loadNextTextWindow));
+  const restorePending = useRef(true);
+  const lastBlockLaidOut = useRef(false);
+  const progressBeforeRestore = useRef<Progress>({ ...initialProgress });
+  const saveVisibleProgress = useRef<() => void>(() => {});
   const pendingPageAdvance = useRef<{ y: number; previousContentHeight: number } | null>(null);
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 1 }).current;
   const benchmarkChapterIndex = useRef(chapterIndex);
@@ -91,10 +99,12 @@ export default function ReaderScreen({
   const benchmarkLayoutChapter = useRef(-1);
   const benchmarkScroll = useRef({ at: Date.now(), offset: initialChapter.startTextOffset ?? initialProgress.textOffset ?? 0, chapterIndex });
   const onViewableItemsChanged = useRef<NonNullable<FlatListProps<ReaderBlock>['onViewableItemsChanged']>>(({ viewableItems }) => {
+    if (restorePending.current || closingRef.current) return;
     const firstVisible = viewableItems.filter((item) => item.isViewable && item.index !== null)
       .sort((left, right) => (left.index ?? 0) - (right.index ?? 0))[0];
     if (firstVisible) {
       visibleTextOffset.current = firstVisible.item.textOffset;
+      saveVisibleProgress.current();
       const visibleChapterIndex = benchmarkChapterIndex.current;
       if (benchmarkVisibleChapter.current !== visibleChapterIndex) {
         benchmarkVisibleChapter.current = visibleChapterIndex;
@@ -114,7 +124,7 @@ export default function ReaderScreen({
   const readerBlocks = useMemo(() => isStreaming ? streamBlocks : createReaderBlocks(currentChapter.text),
     [currentChapter.text, isStreaming, streamBlocks]);
 
-  const currentProgress = useCallback((): Progress => ({
+  const currentProgress = useCallback((): Progress => restorePending.current ? { ...progressBeforeRestore.current } : ({
     chapterIndex: activeChapterIndex.current,
     scrollY: isStreaming ? 0 : pageMetrics.current.scrollY,
     textOffset: isStreaming ? visibleTextOffset.current : 0,
@@ -132,6 +142,9 @@ export default function ReaderScreen({
     setProgressSaveStatus('saving');
     progressSaver.schedule(progress);
   }, [progressSaver]);
+  saveVisibleProgress.current = () => {
+    if (isStreaming) scheduleProgressSave(currentProgress());
+  };
   const flushProgress = useCallback(async () => {
     try {
       await progressSaver.flush();
@@ -178,12 +191,13 @@ export default function ReaderScreen({
       setStreamDone(next.textDone ?? true);
       setStreamBlocks(reader.loadNextTextWindow ? createReaderBlocks(next.text, next.textOffset ?? next.startTextOffset ?? 0, next.crlfOffsets) : []);
       restoreTargetY.current = 0;
-      restorePending.current = Boolean(reader.loadNextTextWindow);
+      restorePending.current = true;
+      lastBlockLaidOut.current = false;
+      progressBeforeRestore.current = { chapterIndex: index, scrollY: 0, textOffset: next.startTextOffset ?? 0 };
       pendingPageAdvance.current = null;
       restoreLastPage.current = openAtEnd;
       setCurrentChapter(next);
       setChapterIndex(index);
-      setRestoreY(0);
       setShowDirectory(false);
       return true;
     } catch (e) {
@@ -223,7 +237,10 @@ export default function ReaderScreen({
       });
       streamDoneRef.current = window.done;
       setStreamDone(window.done);
-      if (window.text) setStreamBlocks((current) => [...current, ...createReaderBlocks(window.text, window.textOffset, window.crlfOffsets)]);
+      if (window.text) {
+        lastBlockLaidOut.current = false;
+        setStreamBlocks((current) => [...current, ...createReaderBlocks(window.text, window.textOffset, window.crlfOffsets)]);
+      }
       return true;
     } catch (e) {
       if (generation === readerGeneration.current) onError(message(e));
@@ -236,40 +253,48 @@ export default function ReaderScreen({
     }
   }, [chapterIndex, onError, reader]);
 
-  const restoreStreamIfReady = useCallback((contentHeight = pageMetrics.current.contentHeight) => {
-    if (!isStreaming || !restorePending.current) return;
+  const restorePositionIfReady = useCallback((contentHeight = pageMetrics.current.contentHeight) => {
+    if (closingRef.current || !restorePending.current) return;
     const viewportHeight = pageMetrics.current.viewportHeight;
+    if (viewportHeight <= 0 || contentHeight <= 0 || !scroll.current) return;
     const requiredHeight = restoreTargetY.current + viewportHeight;
-    if (!streamDoneRef.current && (viewportHeight <= 0 || contentHeight < requiredHeight)) {
+    if (isStreaming && !streamDoneRef.current && contentHeight < requiredHeight) {
       void loadNextTextWindow();
-      return;
     }
-    if (contentHeight <= 0 && !streamDoneRef.current) return;
-    restorePending.current = false;
-    const target = restoreTargetY.current;
+    const maxY = Math.max(0, contentHeight - viewportHeight);
+    const canClamp = lastBlockLaidOut.current && (!isStreaming || streamDoneRef.current);
+    const target = restoreLastPage.current ? maxY
+      : canClamp ? Math.min(restoreTargetY.current, maxY) : restoreTargetY.current;
+    // Zero may not emit a native scroll event. Other restores must be
+    // acknowledged by onScroll before startup events can update progress.
+    if (target === 0 && (restoreLastPage.current ? canClamp : restoreTargetY.current === 0 || canClamp)) {
+      restorePending.current = false;
+      restoreLastPage.current = false;
+      pageMetrics.current.scrollY = 0;
+      pageTurnReady.current = true;
+    }
     scroll.current?.scrollToOffset({ offset: target, animated: false });
   }, [isStreaming, loadNextTextWindow]);
 
   useEffect(() => {
-    if (isStreaming) {
-      restoreStreamIfReady();
-      return;
-    }
-    const timer = setTimeout(() => {
-      if (restoreLastPage.current) {
-        scroll.current?.scrollToEnd({ animated: false });
-        restoreLastPage.current = false;
-      } else {
-        scroll.current?.scrollToOffset({ offset: restoreY, animated: false });
-      }
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [book.id, chapterIndex, currentChapter, isStreaming, restoreStreamIfReady, restoreY, streamBlocks, streamDone, streamLoading]);
+    restorePositionIfReady();
+  }, [chapterIndex, currentChapter, restorePositionIfReady, streamBlocks, streamDone, streamLoading]);
 
   const onScroll = useCallback((y: number) => {
     if (closingRef.current) return;
+    if (restorePending.current) {
+      const { contentHeight, viewportHeight } = pageMetrics.current;
+      if (contentHeight <= 0 || viewportHeight <= 0) return;
+      const maxY = Math.max(0, contentHeight - viewportHeight);
+      const canClamp = lastBlockLaidOut.current && (!isStreaming || streamDoneRef.current);
+      const target = restoreLastPage.current ? maxY
+        : canClamp ? Math.min(restoreTargetY.current, maxY) : restoreTargetY.current;
+      if ((restoreLastPage.current && !canClamp) || Math.abs(y - target) > 1) return;
+      restorePending.current = false;
+      restoreLastPage.current = false;
+      pageTurnReady.current = true;
+    }
     pageMetrics.current.scrollY = y;
-    if (restorePending.current) return;
     const now = Date.now();
     const currentOffset = visibleTextOffset.current;
     const previous = benchmarkScroll.current;
@@ -294,6 +319,22 @@ export default function ReaderScreen({
     onPreferencesChange(next);
     void persistReaderPreferences(next).catch((e: unknown) => onError(message(e)));
   }, [onError, onPreferencesChange, preferences]);
+
+  const addToShelf = async () => {
+    if (!onAddToShelf || isOnShelf || shelfSaveInFlight.current || closingRef.current) return;
+    shelfSaveInFlight.current = true;
+    setAddingToShelf(true);
+    try {
+      scheduleProgressSave(currentProgress());
+      await flushProgress();
+      await onAddToShelf();
+    } catch (e) {
+      onError(`加入书架失败：${message(e)}，请重试`);
+    } finally {
+      shelfSaveInFlight.current = false;
+      setAddingToShelf(false);
+    }
+  };
 
   const adjustFontSize = (delta: number) => {
     changeReaderPreferences({ fontSize: Math.max(14, Math.min(30, fontSize + delta)) });
@@ -445,6 +486,17 @@ export default function ReaderScreen({
               {closing ? '正在保存阅读进度…' : currentChapter.title}
             </Text>
           </View>
+          {onAddToShelf ? <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isOnShelf ? '已在书架' : '加入书架'}
+            disabled={isOnShelf || addingToShelf || closing}
+            style={[styles.directoryButton, { paddingHorizontal: 8 }, darkMode && styles.readerControlDark]}
+            onPress={() => { void addToShelf(); }}
+          >
+            <Text style={[styles.directoryButtonText, darkMode && styles.textDarkSecondary]}>
+              {isOnShelf ? '已在书架' : addingToShelf ? '保存中…' : '加入书架'}
+            </Text>
+          </Pressable> : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="阅读设置"
@@ -490,8 +542,13 @@ export default function ReaderScreen({
           onEndReachedThreshold={0.65}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
-          renderItem={({ item }) => (
-            <Text style={[
+          renderItem={({ item, index }) => (
+            <Text onLayout={() => {
+              if (index === readerBlocks.length - 1) {
+                lastBlockLaidOut.current = true;
+                restorePositionIfReady();
+              }
+            }} style={[
               styles.chapterBody,
               darkMode && styles.chapterBodyDark,
               { fontSize, lineHeight, marginBottom: item.paragraphEnd ? lineHeight : 0 },
@@ -517,23 +574,18 @@ export default function ReaderScreen({
                 renderedBlocks: readerBlocks.length,
               });
             }
-            restoreStreamIfReady();
+            restorePositionIfReady();
           }}
           onContentSizeChange={(_, height) => {
-            const previousHeight = pageMetrics.current.contentHeight;
             pageMetrics.current.contentHeight = height;
-            if (height > 0) pageTurnReady.current = true;
-            if (restorePending.current) restoreStreamIfReady(height);
+            if (height > 0 && !restorePending.current) pageTurnReady.current = true;
+            if (restorePending.current) restorePositionIfReady(height);
             const advance = pendingPageAdvance.current;
             if (advance && height > advance.previousContentHeight) {
               pendingPageAdvance.current = null;
               const target = Math.min(advance.y, Math.max(0, height - pageMetrics.current.viewportHeight));
               pageMetrics.current.scrollY = target;
               scroll.current?.scrollToOffset({ offset: target, animated: false });
-            }
-            if (height > previousHeight && restoreLastPage.current && !isStreaming) {
-              scroll.current?.scrollToEnd({ animated: false });
-              restoreLastPage.current = false;
             }
           }}
           onScroll={(event) => onScroll(event.nativeEvent.contentOffset.y)}

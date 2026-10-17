@@ -242,3 +242,72 @@ test('a directory page with a different title fails before the catalog is cached
   await assert.rejects(api.webBookCatalog(id), /目录分页书名不一致/);
   assert.equal(requests.filter((url) => url === baseUrl).length, 1);
 });
+
+test('chapter entry validates catalog membership and opens the selected rendered chapter, not chapter one', async () => {
+  const currentUrl = 'https://example.org/book/2.html';
+  const directory = 'https://example.org/book/';
+  const requests = [];
+  const catalog = `<h1>测试书</h1><div id="list"><a href="1.html">第一章 开始</a><a href="2.html">第二章 继续</a></div>`;
+  const { api, identity } = sourceApi(async (url) => {
+    requests.push(url);
+    if (url !== directory) throw new Error('must reuse selected chapter DOM');
+    return { url, html: catalog };
+  });
+  assert.equal(typeof api.inspectWebResource, 'function');
+  const entry = await api.inspectWebResource({ url: currentUrl,
+    html: `${chapterHtml('第二章 继续')}<nav><a href="/book/">返回目录</a><a href="https://foreign.example/">目录</a></nav>` });
+  assert.equal(entry.book.id, identity.sourceRef('web', directory));
+  assert.equal(entry.chapterIndex, 1);
+  assert.equal(entry.initialChapter.title, '第二章 继续');
+  assert.ok(entry.initialChapter.text.includes(longText));
+  assert.equal(entry.catalog.chapters.length, 2);
+  assert.deepEqual(requests, [directory]);
+});
+
+test('chapter entry refuses same-title chapters absent from the discovered catalog', async () => {
+  const { api } = sourceApi(async (url) => ({ url, html:
+    '<h1>其他书</h1><div id="list"><a href="10.html">第一章</a><a href="20.html">第二章</a></div>' }));
+  await assert.rejects(api.inspectWebResource({ url: 'https://example.org/book/2.html',
+    html: `${chapterHtml('第二章')}<a href="/book/">目录</a>` }), /无法确认当前章节属于/);
+});
+
+test('chapter entry refuses URL membership when the actual chapter title differs', async () => {
+  const { api } = sourceApi(async (url) => ({ url, html:
+    '<h1>测试书</h1><div id="list"><a href="1.html">第一章</a><a href="2.html">第二章</a></div>' }));
+  await assert.rejects(api.inspectWebResource({ url: 'https://example.org/book/2.html',
+    html: `${chapterHtml('第三章')}<a href="/book/">目录</a>` }), /无法确认当前章节属于/);
+});
+
+test('chapter entry does not follow foreign catalog hints or guess a catalog from the URL', async () => {
+  let calls = 0;
+  const { api } = sourceApi(async () => { calls++; throw new Error('unexpected request'); });
+  await assert.rejects(api.inspectWebResource({ url: 'https://example.org/book/2.html',
+    html: `${chapterHtml('第二章')}<a href="https://foreign.example/book/">目录</a>` }), /未找到可验证的目录链接/);
+  assert.equal(calls, 0);
+});
+
+test('resource inspection preserves directory entry without auto-selecting a chapter', async () => {
+  const { api } = sourceApi(async (url) => ({ url, html: catalogHtml }));
+  const entry = await api.inspectWebResource({ url: baseUrl, html: catalogHtml });
+  assert.equal(entry.book.title, '三国演义');
+  assert.equal(entry.chapterIndex, undefined);
+  assert.equal(entry.initialChapter, undefined);
+});
+
+test('chapter entry never opens the first page when a continuation fails', async () => {
+  const { api } = sourceApi(async (url) => {
+    if (url.endsWith('2_2.html')) throw new Error('continuation unavailable');
+    return { url, html: '<h1>测试书</h1><div id="list"><a href="1.html">第一章</a><a href="2.html">第二章</a></div>' };
+  });
+  await assert.rejects(api.inspectWebResource({ url: 'https://example.org/book/2.html',
+    html: `${chapterHtml('第二章', '2_2.html')}<a href="/book/">目录</a>` }), /continuation unavailable/);
+});
+
+test('reader carries the declared first-page total when a later page omits its pager', async () => {
+  const { api } = sourceApi(async (url) => ({ url, html: url === chapterUrl
+    ? chapterHtml(`${firstCatalogTitle}（1/3）`, secondChapterPageUrl)
+    : url === secondChapterPageUrl ? chapterHtml(firstCatalogTitle) : catalogHtml }));
+  const book = await api.inspectWebCatalog({ url: baseUrl, html: catalogHtml });
+  const chapter = (await api.webBookCatalog(book.id)).chapters[0];
+  await assert.rejects(api.webReaderChapter(book.id, chapter.id, chapter.title), /分页.*完整|分页.*页数/);
+});

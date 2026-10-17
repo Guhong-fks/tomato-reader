@@ -8,7 +8,8 @@
     "userInterfaceStyle": "light",
     "plugins": [
       "./plugins/withDownloaderNetworkSecurity",
-      "./plugins/withAndroidReleaseSigning"
+      "./plugins/withAndroidReleaseSigning",
+      "./plugins/withAndroidShortObjectPaths"
     ],
     "android": {
       "package": "com.tomato.reader.mobile",

@@ -20,13 +20,14 @@ function loadSource(name, dependencies, globals = {}) {
 
 function fixture() {
   const files = new Map();
+  const fileAccesses = [];
   const saved = [];
   const requests = [];
   let databaseFailure = false;
   let maxReadBytes = 0;
   let fullBytesCalls = 0;
   class File {
-    constructor(...parts) { this.uri = parts.map((part) => part.uri ?? part).join('/'); }
+    constructor(...parts) { this.uri = parts.map((part) => part.uri ?? part).join('/'); fileAccesses.push(this.uri); }
     get exists() { return files.has(this.uri); }
     get size() { return Buffer.byteLength(files.get(this.uri) ?? ''); }
     create(options = {}) { if (this.exists && !options.overwrite) throw Error('already exists'); files.set(this.uri, ''); }
@@ -85,8 +86,20 @@ function fixture() {
     './epub': epub, './id': { createLocalId: () => 'local-id' },
     './libraryRepository': repository, './tomatoApi': api,
   });
-  return { ...download, files, saved, requests, epub, get maxReadBytes() { return maxReadBytes; }, get fullBytesCalls() { return fullBytesCalls; }, setDatabaseFailure: (value) => { databaseFailure = value; } };
+  return { ...download, files, fileAccesses, saved, requests, epub, get maxReadBytes() { return maxReadBytes; }, get fullBytesCalls() { return fullBytesCalls; }, setDatabaseFailure: (value) => { databaseFailure = value; } };
 }
+
+test('online shelf entries are excluded from local file recovery and do not block separate offline downloads', async () => {
+  const f = fixture();
+  const online = { id: 'web~book', title: '在线书', uri: 'https://example.org/book/', format: 'txt', readingMode: 'online', officialBookId: '100', chapterCount: 3 };
+  f.saved.push(online);
+  await f.recoverTomatoUpdates(f.saved);
+  assert.equal(f.fileAccesses.length, 0, 'recovery must never construct local File objects for online URLs');
+  const result = await initial(f);
+  assert.equal(result.readingMode, undefined);
+  assert.equal(f.saved.length, 2);
+  assert.equal(f.saved[0].uri, online.uri);
+});
 
 async function initial(f) {
   const result = await f.downloadTomatoBook({ title: '测试书', officialBookId: '100',

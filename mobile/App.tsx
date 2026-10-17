@@ -21,7 +21,7 @@ import { openBookReader, deleteBookReaderIndex, type BookReaderChapter, type Boo
 import ReaderScreen from './src/ReaderScreen';
 import { styles } from './src/appStyles';
 import UpdateCenter from './src/UpdateCenter';
-import { createOnlineReaderSession } from './src/onlineReader';
+import { createOnlineReaderSession, openOnlineShelfBook } from './src/onlineReader';
 import { readerBenchmark } from './src/readerBenchmark';
 import { createLocalId } from './src/id';
 import {
@@ -32,6 +32,7 @@ import {
   loadReaderPreferences,
   loadTomatoChapterIds,
   persistBook,
+  persistOnlineBook,
   renameBookInLibrary,
   persistDownloadTask,
   clearDownloadTask,
@@ -46,7 +47,7 @@ import { appendTomatoChapters, chaptersAfterSaved, downloadTomatoBook, discardTo
 import { getBookCatalog, getBookChapters, getDownloadSources, resolveBookLink, searchBooks,
   getReaderChapter, type RemoteBook, type RemoteChapter, type RemoteSource } from './src/tomatoApi';
 import WebNovelBrowser, { WebPageWorker } from './src/WebNovelBrowser';
-import { inspectWebCatalog } from './src/webNovelSources';
+import { inspectWebResource } from './src/webNovelSources';
 import type { WebPageSnapshot } from './src/webPageSession';
 import { parseNetworkImportInput } from './src/networkImportInput';
 import { splitSourceRef } from './src/sourceIdentity';
@@ -55,6 +56,7 @@ import type { SourceSearchStatus } from './src/tomatoApi';
 
 type Screen = { kind: 'shelf' } | {
   kind: 'reader'; book: Book; reader: BookReaderSession; initialProgress: Progress; initialChapter: BookReaderChapter; readerSource: 'local' | 'online';
+  returnToImport?: boolean;
 };
 
 export default function App() {
@@ -177,7 +179,9 @@ export default function App() {
   const confirmDeleteBook = (book: Book) => {
     Alert.alert(
       '删除这本书？',
-      `「${book.title}」及其阅读进度会从书架移除，本地保存文件也会删除。此操作无法撤销。`,
+      book.readingMode === 'online'
+        ? `「${book.title}」及其阅读进度会从书架移除，不影响另行下载的本地书籍。此操作无法撤销。`
+        : `「${book.title}」及其阅读进度会从书架移除，本地保存文件也会删除。此操作无法撤销。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -189,11 +193,13 @@ export default function App() {
               setError('');
               try {
                 await removeBookFromLibrary(book.id);
-                deleteBookReaderIndex(book.id);
+                if (book.readingMode !== 'online') deleteBookReaderIndex(book.id);
                 await refresh();
                 try {
-                  const file = new File(book.uri);
-                  if (file.exists) file.delete();
+                  if (book.readingMode !== 'online') {
+                    const file = new File(book.uri);
+                    if (file.exists) file.delete();
+                  }
                 } catch (fileError) {
                   setError(`书籍已从书架移除，但本地文件清理失败：${message(fileError)}`);
                 }
@@ -210,7 +216,7 @@ export default function App() {
   };
 
   const checkBookUpdates = async (book: Book) => {
-    if (book.format !== 'txt' || updatingBookId || deletingBookId) return;
+    if (book.readingMode === 'online' || book.format !== 'txt' || updatingBookId || deletingBookId) return;
     if (downloadTask) {
       Alert.alert('先处理下载任务', '请先从书架继续或移除尚未完成的下载任务。');
       return;
@@ -452,10 +458,28 @@ export default function App() {
   };
 
   const chooseWebResource = async (page: WebPageSnapshot, signal: AbortSignal) => {
-    const book = await inspectWebCatalog(page, signal);
+    const entry = await inspectWebResource(page, signal);
     if (signal.aborted) return;
+    if (entry.chapterIndex !== undefined && entry.initialChapter) {
+      importController.current?.abort();
+      onlineReaderController.current?.abort();
+      const controller = new AbortController();
+      onlineReaderController.current = controller;
+      const book = entry.book;
+      const reader = createOnlineReaderSession(book, entry.catalog.chapters, controller.signal);
+      const readerBook: Book = {
+        id: book.id, title: book.title, uri: book.resourceUrl ?? '', format: 'txt',
+        createdAt: Date.now(), chapterCount: reader.chapters.length, officialBookId: book.id, readingMode: 'online',
+      };
+      setScreen({ kind: 'reader', readerSource: 'online', returnToImport: true, book: readerBook, reader,
+        initialProgress: { chapterIndex: entry.chapterIndex, scrollY: 0, textOffset: 0 },
+        initialChapter: entry.initialChapter });
+      setShowWebBrowser(false);
+      setShowRemote(false);
+      return;
+    }
     setShowWebBrowser(false);
-    await openRemoteBook(book);
+    await openRemoteBook(entry.book);
   };
 
   const startOnlineReading = async () => {
@@ -477,9 +501,9 @@ export default function App() {
       if (controller.signal.aborted) return;
       const readerBook: Book = {
         id: book.id, title: book.title, uri: book.resourceUrl ?? '', format: 'txt',
-        createdAt: Date.now(), chapterCount: reader.chapters.length, officialBookId: book.id,
+        createdAt: Date.now(), chapterCount: reader.chapters.length, officialBookId: book.id, readingMode: 'online',
       };
-      setScreen({ kind: 'reader', readerSource: 'online', book: readerBook, reader,
+      setScreen({ kind: 'reader', readerSource: 'online', returnToImport: true, book: readerBook, reader,
         initialProgress: { chapterIndex, scrollY: progress.scrollY, textOffset: 0 }, initialChapter });
       setShowRemote(false);
       readerOpened = true;
@@ -533,6 +557,23 @@ export default function App() {
     setBusy(true);
     setError('');
     const openStartedAt = Date.now();
+    if (book.readingMode === 'online') {
+      onlineReaderController.current?.abort();
+      const controller = new AbortController();
+      onlineReaderController.current = controller;
+      try {
+        const opened = await openOnlineShelfBook(book, controller.signal);
+        if (controller.signal.aborted) return;
+        setScreen({ kind: 'reader', readerSource: 'online', book, ...opened });
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          setError(`在线阅读打开失败：${message(e)}。书架和进度已保留，可稍后重试。`);
+          Alert.alert('打开失败', message(e));
+        }
+        if (onlineReaderController.current === controller) onlineReaderController.current = null;
+      } finally { setBusy(false); }
+      return;
+    }
     let fileBytes = 0;
     try { fileBytes = new File(book.uri).size; } catch { /* Read timing is still useful without a size. */ }
     readerBenchmark('open-start', { bookId: book.id, format: book.format, fileBytes });
@@ -782,7 +823,7 @@ export default function App() {
                   accessibilityRole="button"
                   accessibilityLabel={`打开《${item.book.title}》，${item.book.chapterCount}章`}
                   accessibilityHint="点击阅读，长按打开书籍管理"
-                  disabled={updatingBookId === item.book.id}
+                  disabled={busy || updatingBookId === item.book.id}
                   style={({ pressed }) => [styles.bookCardMain, pressed && styles.pressed]}
                   onPress={() => void openBook(item.book)}
                   onLongPress={() => openBookManager(item.book)}
@@ -799,10 +840,10 @@ export default function App() {
                 </Pressable>
                 <View style={styles.bookCardFooter}>
                   <View style={styles.bookMetaRow}>
-                    <Text style={styles.formatBadge}>{item.book.format.toUpperCase()}</Text>
+                    <Text style={styles.formatBadge}>{item.book.readingMode === 'online' ? '在线' : item.book.format.toUpperCase()}</Text>
                     <Text style={styles.bookMeta}>{item.book.chapterCount} 章</Text>
                   </View>
-                  {item.book.format === 'txt' ? (
+                  {item.book.readingMode !== 'online' && item.book.format === 'txt' ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={updatingBookId === item.book.id ? `暂停《${item.book.title}》更新` : `检查《${item.book.title}》更新`}
@@ -831,12 +872,17 @@ export default function App() {
           initialChapter={screen.initialChapter}
           initialPreferences={readerPreferences}
           sourceLabel={screen.readerSource === 'online' ? '网页在线' : undefined}
+          isOnShelf={books.some((book) => book.id === screen.book.id)}
+          onAddToShelf={screen.readerSource === 'online' ? async () => {
+            await persistOnlineBook({ ...screen.book, chapterCount: screen.reader.chapters.length });
+            await refresh();
+          } : undefined}
           error={error}
           onClose={() => {
             if (screen.readerSource === 'online') {
               onlineReaderController.current?.abort();
               onlineReaderController.current = null;
-              setShowRemote(true);
+              setShowRemote(Boolean(screen.returnToImport) && !books.some((book) => book.id === screen.book.id));
             }
             setScreen({ kind: 'shelf' });
             setError('');
@@ -1142,7 +1188,7 @@ export default function App() {
                   </View>
                   <Text style={styles.bookManagerArrow}>›</Text>
                 </Pressable>
-                {managedBook.format === 'txt' ? (
+                {managedBook.readingMode !== 'online' && managedBook.format === 'txt' ? (
                   <Pressable
                     accessibilityRole="button"
                     disabled={Boolean((updatingBookId && updatingBookId !== managedBook.id) || deletingBookId === managedBook.id)}
@@ -1159,7 +1205,9 @@ export default function App() {
                   <View style={[styles.bookManagerAction, styles.bookManagerActionDisabled]}>
                     <View style={styles.bookManagerActionCopy}>
                       <Text style={styles.bookManagerActionTitle}>检查更新</Text>
-                      <Text style={styles.bookManagerActionCaption}>目前仅支持番茄阅读器下载的 TXT 书籍</Text>
+                      <Text style={styles.bookManagerActionCaption}>{managedBook.readingMode === 'online'
+                        ? '在线书籍打开时获取目录，无需更新本地 TXT'
+                        : '目前仅支持番茄阅读器下载的 TXT 书籍'}</Text>
                     </View>
                     <Text style={styles.bookManagerArrow}>›</Text>
                   </View>
@@ -1180,7 +1228,7 @@ export default function App() {
       <WebPageWorker />
       <WebNovelBrowser visible={showWebBrowser} query={browserQuery} onClose={() => setShowWebBrowser(false)} onInspect={chooseWebResource} />
       <UpdateCenter visible={showUpdateCenter} onClose={() => setShowUpdateCenter(false)} />
-      {busy && screen.kind === 'reader' ? <View style={styles.busy}><ActivityIndicator color="#b64c3d" size="large" /></View> : null}
+      {busy ? <View style={styles.busy}><ActivityIndicator color="#b64c3d" size="large" /></View> : null}
     </SafeAreaProvider>
   );
 }

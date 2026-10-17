@@ -53,8 +53,33 @@ export function snapshotScript(requestId: string): string {
 }
 
 export function readySnapshotScript(requestId: string, expectedUrl: string): string {
-  // Interactive means the full document has been parsed, even if images or ads keep loading.
-  return `if(document.readyState!=='loading'&&location.href.split('#')[0]===${JSON.stringify(expectedUrl)}){${snapshotScript(requestId)}}true;`;
+  // Host-owned polling bounds the wait and is cancelled with the capture. Do not
+  // compare outerHTML: ad attributes, scripts and clocks can mutate forever.
+  return `(()=>{
+    const requestId=${JSON.stringify(requestId)},expectedUrl=${JSON.stringify(expectedUrl)};
+    const url=location.href.split('#')[0],now=Date.now();
+    let state=window.__novelStableCapture;
+    if(!state||state.requestId!==requestId||state.expectedUrl!==expectedUrl||state.url!==url){
+      state=window.__novelStableCapture={requestId,expectedUrl,url,text:'',since:now,count:0,sent:false};
+    }
+    if(url!==expectedUrl||document.readyState==='loading'||!document.body){state.count=0;return;}
+    if(state.sent)return;
+    const nodes=Array.from(document.querySelectorAll('#chaptercontent,#chapter-content,#booktxt,#content,#nr,#readcontent,.readcontent,.content-main,.read-content,.chapter-content,.chaptercontent,article,main'));
+    let text='';
+    for(const node of (nodes.length?nodes:[document.body])){
+      let value=node.innerText||'';
+      for(const noise of node.querySelectorAll('script,style,noscript,iframe,nav,header,footer,aside,[role="navigation"],[role="banner"],[aria-hidden="true"],.ad,.ads,.advertisement,[id^="ad_"],[class^="ad-"]')){
+        const ignored=noise.innerText;if(ignored)value=value.split(ignored).join('');
+      }
+      value=value.replace(/\\s+/g,' ').trim();
+      if(value.length>text.length)text=value;
+    }
+    const placeholder=/^(?:(?:正文|章节|内容)?(?:正在)?加载中|正在(?:加载|读取)(?:正文|章节|内容)?|loading)(?:[\\s，,。.!！…]*(?:请稍(?:候|后)|please wait))?[\\s，,。.!！…]*$/i;
+    if(!text||(text.length<100&&placeholder.test(text))){state.count=0;state.text='';return;}
+    if(text!==state.text||!state.count){state.text=text;state.since=now;state.count=1;return;}
+    state.count++;
+    if(state.count>=3&&now-state.since>=2400){state.sent=true;${snapshotScript(requestId)}}
+  })();true;`;
 }
 
 /** Android's WebMessageListener reports the sender origin; older bridges report a full URL. */

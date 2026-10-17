@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const ts = require('typescript');
 
-function loadApi(native) {
+function loadApi(native, cacheReader = async (_book, _chapter, _title, _signal, fetchChapter) => fetchChapter()) {
   const cache = new Map();
   const load = (name) => {
     if (cache.has(name)) return cache.get(name).exports;
@@ -18,7 +18,7 @@ function loadApi(native) {
       exports: result.exports,
       module: result,
       require: (id) => id === './nativeSources' ? native
-        : id === './chapterCache' ? { cachedReaderChapter: async (_book, _chapter, _title, _signal, fetchChapter) => fetchChapter() }
+        : id === './chapterCache' ? { cachedReaderChapter: cacheReader }
           : id.startsWith('./') ? load(id.slice(2)) : require(id),
       URL,
       AbortController,
@@ -34,6 +34,15 @@ function loadApi(native) {
 const sources = [
   { id: 'biquge5', name: '笔趣阁', searchable: true },
 ];
+
+test('web completeness checks invalidate old partial chapter caches without changing native caches', async () => {
+  const revisions = [];
+  const api = loadApi({}, async (...args) => { revisions.push(args[5]); return { title: '标题', text: '正文' }; });
+  await api.getReaderChapter('web~Ym9vaw', 'web~Y2hhcHRlcg', '标题');
+  await api.getReaderChapter('alpha~MTAw', 'alpha~MTE', '标题');
+  assert.equal(revisions[0], 'web-complete-body-v2');
+  assert.equal(revisions[1], undefined);
+});
 
 test('mobile API exposes only native sources and resolves native book links', async () => {
   const api = loadApi({ nativeSourceList: sources, nativeResolveBook: (url) => ({ id: '42', title: url, author: '', description: '', coverUrl: '' }) });

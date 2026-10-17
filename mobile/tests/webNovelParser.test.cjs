@@ -24,6 +24,111 @@ vm.runInNewContext(code, {
 });
 const parser = loaded.exports;
 const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
+const prose = '夜色渐深，他沿着山路向前走去，终于看见远处亮起的灯火。'.repeat(5);
+const chapterHtml = (controls = '', title = '第一章 山路') => `<h1>${title}</h1><div id="content"><p>${prose}</p></div>${controls}`;
+
+test('chapter fallback ranks paragraph density over larger link-heavy wrappers', () => {
+  const links = `<a href="other.html">${'其他章节链接'.repeat(60)}</a>`;
+  const html = `<h1>第一章 山路</h1><main><div>${links.repeat(5)}</div>
+    <section class="unknown-reader"><p>${prose}</p><p>${prose}山顶。</p></section></main>`;
+  const chapter = parser.parseWebChapter(html, 'https://example.org/book/1.html', '备用');
+  assert.equal(chapter.text, `${prose}\n\n${prose}山顶。`);
+});
+
+test('chapter body excludes hidden descendants, navigation links and advertising without losing inline prose', () => {
+  const html = `<h1>第一章 山路</h1><div id="content"><p>${prose}<em>风声。</em><span>脚步。</span></p>
+    <a href="2.html">下一章</a><div hidden>隐藏甲</div><div aria-hidden="true">隐藏乙</div>
+    <div style="DISPLAY : none !important">隐藏丙</div><div style="visibility: hidden">隐藏丁</div>
+    <div class="advertisement">广告甲</div><div role="navigation">返回目录</div>
+    <p>请收藏本站，下载APP阅读更多。</p></div>`;
+  assert.equal(parser.parseWebChapter(html, 'https://example.org/book/1.html', '备用').text, `${prose}风声。脚步。`);
+  const hidden = `<section hidden><div id="content">${prose}隐藏全文</div></section><div class="plain"><p>${prose}</p></div>`;
+  assert.equal(parser.parseWebChapter(hidden, 'https://example.org/book/1.html', '备用').text, prose);
+});
+
+test('chapter refuses ambiguous or unsupported next-page targets instead of returning a partial chapter', () => {
+  for (const href of ['1_3.html', '1_1.html', '1.html', '2_2.html', '?page=2', '1_2.html?page=2',
+    'javascript:nextPage()', '#page2', 'https://foreign.example/book/1_2.html', '/other/1_2.html']) {
+    assert.throws(() => parser.parseWebChapter(chapterHtml(`<nav><a href="${href}">下一页</a></nav>`),
+      'https://example.org/book/1.html', '备用'), /章节分页.*(?:完整|支持|顺序)/, href);
+  }
+  const next = parser.parseWebChapter(chapterHtml('<nav><a href="1_3.html">下一页</a></nav>'),
+    'https://example.org/book/1_2.html', '备用');
+  assert.equal(next.nextPageUrl, 'https://example.org/book/1_3.html');
+  assert.equal(parser.parseWebChapter(chapterHtml('<a id="next" href="2.html">下一章</a>'),
+    'https://example.org/book/1.html', '备用').nextPageUrl, undefined);
+});
+
+test('chapter title page counts must match URL position and a complete sequential continuation', () => {
+  const url = 'https://example.org/book/1.html';
+  for (const [html, pageUrl] of [
+    [chapterHtml('', '第一章 山路（1/2）'), url],
+    [chapterHtml('', '第一章 山路（2/3）'), url],
+    [chapterHtml('', '第一章 山路（3/2）'), 'https://example.org/book/1_3.html'],
+    [chapterHtml('<a href="1_2.html">下一页</a>', '第一章 山路（1/1）'), url],
+    [chapterHtml('<a href="1_2.html">下一页</a>', '第一章 山路（1/51）'), url],
+    [`<title>第一章 山路（1/3）_书</title>${chapterHtml('<a href="1_2.html">下一页</a>', '第一章 山路（1/2）')}`, url],
+    [chapterHtml('', '第一章 山路（0/2）'), url],
+  ]) assert.throws(() => parser.parseWebChapter(html, pageUrl, '备用'), /章节分页/, pageUrl);
+  const final = parser.parseWebChapter(chapterHtml('', '第一章 山路 第(2/2)页'),
+    'https://example.org/book/1_2.html', '备用');
+  assert.equal(final.title, '第一章 山路');
+  assert.equal(final.nextPageUrl, undefined);
+});
+
+test('chapter detects unlabeled page evidence and script-only controls without silently stopping', () => {
+  const url = 'https://example.org/book/1.html';
+  for (const controls of ['<button onclick="next()">下一页</button>', '<a onclick="next()">下一页</a>',
+    '<div class="pagination"><a href="?page=2">2</a></div>', '<p>本章未完，请点击下一页继续阅读。</p>',
+    '<a href="1_3.html">3</a>']) {
+    assert.throws(() => parser.parseWebChapter(chapterHtml(controls), url, '备用'), /章节分页/, controls);
+  }
+  assert.equal(parser.parseWebChapter(chapterHtml('<div class="pagination"><a href="1_2.html">2</a></div>'),
+    url, '备用').nextPageUrl, 'https://example.org/book/1_2.html');
+  assert.equal(parser.parseWebChapter(chapterHtml('<div hidden><a href="?page=2">下一页</a></div>'),
+    url, '备用').nextPageUrl, undefined);
+  assert.throws(() => parser.parseWebChapter(chapterHtml('<a href="1_51.html">下一页</a>'),
+    'https://example.org/book/1_50.html', '备用'), /章节分页/);
+});
+
+test('chapter exposes pageNumber and pageCount for cross-page completeness validation', () => {
+  const first = parser.parseWebChapter(chapterHtml('<a href="1_2.html">下一页</a>', '第一章 山路（1/3）'),
+    'https://example.org/book/1.html', '备用');
+  assert.equal(first.pageNumber, 1);
+  assert.equal(first.pageCount, 3);
+  const second = parser.parseWebChapter(chapterHtml(), 'https://example.org/book/1_2.html', '备用');
+  assert.equal(second.pageNumber, 2);
+  assert.equal(second.pageCount, undefined);
+  const last = parser.parseWebChapter(chapterHtml('', '第一章 山路（3/3）'), 'https://example.org/book/1_3.html', '备用');
+  assert.equal(last.pageNumber, 3);
+  assert.equal(last.pageCount, 3);
+});
+
+test('chapter preserves inline prose anchors but removes standalone link navigation', () => {
+  const html = `<h1>第一章 山路</h1><div id="content"><p>${prose}<a href="/glossary.html">山口</a>就在眼前。</p>
+    <p>他看见<a href="/name.html">小王</a>。</p>
+    <div><a href="previous.html">上一章</a> <a href="catalog.html">返回目录</a></div></div>`;
+  assert.equal(parser.parseWebChapter(html, 'https://example.org/book/1.html', '备用').text, `${prose}山口就在眼前。\n\n他看见小王。`);
+});
+
+test('ordinary Biquge single-page fixture layout stays readable and ambiguous Tianya next-page controls stay explicit', () => {
+  for (const [name, url] of [
+    ['biquge-chapter.html', 'https://www.biquge5.com/1_1346/1304104.html'],
+    ['tianya-chapter.html', 'https://www.tianyabooks.com/cn/laoshe22/94164.html'],
+  ]) {
+    // These structural fixtures deliberately truncate prose below the web parser's 80-character minimum.
+    const html = fixture(name).replace('这是保留网站结构的测试正文。', prose)
+      .replace('假若我姑母和我大姐的婆母现在还活着，测试正文。', prose);
+    if (name === 'tianya-chapter.html') {
+      // Tianya labels its next chapter 下一页: only its native adapter has enough catalog context to disambiguate.
+      assert.throws(() => parser.parseWebChapter(html, url, '第一章'), /章节分页/);
+      continue;
+    }
+    const chapter = parser.parseWebChapter(html, url, '第一章');
+    assert.ok(chapter.text.length >= 80, name);
+    assert.equal(chapter.nextPageUrl, undefined, name);
+  }
+});
 
 test('canonicalWebUrl normalizes safe HTTP(S), strips fragments, and resolves relative URLs', () => {
   assert.equal(parser.canonicalWebUrl('../chapter.html#part', 'https://example.org/book/catalog.html'), 'https://example.org/chapter.html');

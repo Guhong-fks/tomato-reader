@@ -14,6 +14,8 @@ export type Book = {
   // Legacy column: numeric Tomato ID or opaque "source~token" remote identity.
   // Keeping the column preserves existing shelves and recovery records.
   officialBookId?: string | null;
+  // Missing on legacy/local books; online entries reference a catalog, not a file.
+  readingMode?: 'local' | 'online';
 };
 
 export type SavedTomatoChapter = { id: string; title: string; order: number };
@@ -59,7 +61,7 @@ function database() {
       CREATE TABLE IF NOT EXISTS books (
         id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, sourceTitle TEXT, uri TEXT NOT NULL,
         format TEXT NOT NULL, createdAt INTEGER NOT NULL, chapterCount INTEGER NOT NULL,
-        officialBookId TEXT
+        officialBookId TEXT, readingMode TEXT NOT NULL DEFAULT 'local'
       );
       CREATE TABLE IF NOT EXISTS reading_progress (
         bookId TEXT PRIMARY KEY NOT NULL, chapterIndex INTEGER NOT NULL DEFAULT 0,
@@ -85,6 +87,9 @@ function database() {
       );
     `);
     const bookColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(books)');
+    if (!bookColumns.some((column) => column.name === 'readingMode')) {
+      await db.execAsync("ALTER TABLE books ADD COLUMN readingMode TEXT NOT NULL DEFAULT 'local'");
+    }
     if (!bookColumns.some((column) => column.name === 'officialBookId')) {
       await db.execAsync('ALTER TABLE books ADD COLUMN officialBookId TEXT');
     }
@@ -167,6 +172,19 @@ export async function persistBook(book: Book, sourceChapters: SavedTomatoChapter
       );
     }
   });
+}
+
+/** Idempotent opt-in: retain an existing shelf title, creation time and progress. */
+export async function persistOnlineBook(book: Book): Promise<void> {
+  if (book.readingMode !== 'online' || !book.id.startsWith('web~') || book.officialBookId !== book.id || !/^https?:\/\//i.test(book.uri)) {
+    throw new Error('在线书籍来源无效');
+  }
+  await (await database()).runAsync(
+    `INSERT INTO books (id,title,sourceTitle,uri,format,createdAt,chapterCount,officialBookId,readingMode)
+     VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    book.id, book.title, book.sourceTitle?.trim() || book.title, book.uri, book.format,
+    book.createdAt, book.chapterCount, book.officialBookId, 'online',
+  );
 }
 
 export async function renameBookInLibrary(id: string, title: string) {
