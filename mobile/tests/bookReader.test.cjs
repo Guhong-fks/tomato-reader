@@ -40,6 +40,14 @@ function loadReader() {
     require(id) {
       if (id === 'fflate') return fflate;
       if (id === 'expo-file-system') return { File, Directory, FileMode, Paths: { cache: 'cache' } };
+      if (id === './txtMetadata') {
+        const source = fs.readFileSync(path.join(__dirname, '../src/txtMetadata.ts'), 'utf8');
+        const metadata = { exports: {} };
+        const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+        vm.runInNewContext(code, { exports: metadata.exports, module: metadata, Uint8Array,
+          require: (name) => name === 'expo-file-system' ? { FileMode } : require(name) });
+        return metadata.exports;
+      }
       if (id === './epub') return {};
       if (id === './libraryRepository') return {};
       return require(id);
@@ -108,4 +116,32 @@ test('exported marker TXT retains chapters and exact normalized chapter text', a
   assert.deepEqual(Array.from(reader.chapters, ({ title }) => title), ['第一章', '第二章']);
   assert.equal((await reader.loadChapter(0)).text, '第一章正文😀\n第二行');
   assert.equal((await reader.loadChapter(1)).text, '第二章正文');
+});
+
+
+test('export index shares bounded CR/UTF-8 markers without broadening its strict header rule', async () => {
+  const harness = loadReader();
+  const source = '\uFEFF=== TOMATO_BOOK_EXPORT_V1 ===\r'
+    + '=== TOMATO_CHAPTER: 第一章😀 ===\r正文'
+    + '很长的正文😀'.repeat(100000)
+    + '\r=== TOMATO_CHAPTER: 第二章 ===\r末章';
+  harness.setBytes(Buffer.from(source));
+  const reader = await harness.api.openBookReader(book);
+  assert.deepEqual(Array.from(reader.chapters, ({ title }) => title), ['第一章😀', '第二章']);
+  assert.ok(harness.reads.every((length) => length <= 256 * 1024));
+  assert.equal((await reader.loadChapter(1)).text, '末章');
+  harness.setBytes(Buffer.from(' \n' + source));
+  const ordinary = await harness.api.openBookReader(book);
+  assert.equal(ordinary.chapters.length, 1);
+  assert.ok(ordinary.loadNextTextWindow, 'reader header remains strict even when update accepts trimStart');
+});
+
+test('empty export chapters are rejected rather than shifting saved chapter indexes', async () => {
+  for (const body of ['', ' \t\u3000\uFEFF\r\n']) {
+    const harness = loadReader();
+    harness.setBytes(Buffer.from('=== TOMATO_BOOK_EXPORT_V1 ===\n'
+      + '=== TOMATO_CHAPTER: 空章 ===\n' + body
+      + '\n=== TOMATO_CHAPTER: 后章 ===\n正文'));
+    await assert.rejects(harness.api.openBookReader(book), /章节为空/);
+  }
 });

@@ -248,7 +248,7 @@ export default function NetworkImportScreen({
 
   const startOnlineReading = async (requestedChapterIndex: number) => {
     const book = selectedRemote;
-    if (!book || book.sourceId !== 'web' || !remoteChapters.length || !webVerified || remoteBusy
+    if (!book || !remoteChapters.length || !webVerified || remoteBusy
       || !Number.isInteger(requestedChapterIndex) || requestedChapterIndex < 0
       || requestedChapterIndex >= remoteChapters.length) return;
     const controller = new AbortController();
@@ -480,22 +480,22 @@ export default function NetworkImportScreen({
                   <>
                     <View style={styles.remoteChapterNumber}><Text style={styles.remoteChapterNumberText}>{String(index + 1).padStart(2, '0')}</Text></View>
                     <Text style={styles.remoteChapterTitle} numberOfLines={2}>{item.title}</Text>
-                    {selectedRemote.sourceId === 'web' ? <Text style={styles.remoteRowArrow}>›</Text> : null}
+                    {item.accessible === false ? null : <Text style={styles.remoteRowArrow}>›</Text>}
                   </>
                 );
-                return selectedRemote.sourceId === 'web' ? (
+                return (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`在线阅读 ${item.title}`}
-                    disabled={remoteBusy || !webVerified}
+                    disabled={remoteBusy || !webVerified || item.accessible === false}
                     style={({ pressed }) => [styles.remoteChapterRow,
-                      (remoteBusy || !webVerified) && styles.downloadBookButtonDisabled,
+                      (remoteBusy || !webVerified || item.accessible === false) && styles.downloadBookButtonDisabled,
                       pressed && styles.pressed]}
                     onPress={() => { void startOnlineReading(index); }}
                   >
                     {chapterRow}
                   </Pressable>
-                ) : <View style={styles.remoteChapterRow}>{chapterRow}</View>;
+                );
               }}
             />
           )}

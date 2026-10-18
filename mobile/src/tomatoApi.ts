@@ -1,5 +1,5 @@
 import type { DecodedReaderChapter } from './readerContent';
-import { nativeSourceList, nativeResolveBook, nativeSearchBooks, nativeBookCatalog, nativeReaderChapter } from './nativeSources';
+import { nativeResolveBook, nativeSearchBooks, nativeBookCatalog, nativeReaderChapter } from './nativeSources';
 import { cachedReaderChapter } from './chapterCache';
 
 export type RemoteBook = {
@@ -20,10 +20,6 @@ export type SourceSearchStatus = { id: string; name: string; state: 'searching' 
 
 export function validRemoteId(value: string): boolean {
   return /^[0-9]{1,30}$/.test(value) || /^(?:web~[A-Za-z0-9_-]{1,2048}|[a-z][a-z0-9_]{0,39}~[A-Za-z0-9_-]{1,240})$/.test(value);
-}
-
-export async function getDownloadSources(): Promise<RemoteSource[]> {
-  return nativeSourceList.map((source) => ({ ...source }));
 }
 
 export async function resolveBookLink(url: string): Promise<RemoteBook> {

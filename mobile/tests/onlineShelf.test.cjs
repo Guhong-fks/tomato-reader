@@ -49,7 +49,6 @@ function appHarness(api, downloadTomatoBook = async () => { throw new Error('une
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
   };
   const network = {
-    getDownloadSources: async () => [],
     getBookCatalog: async () => ({ title: online.title, chapters: [1, 2, 3].map((n) => ({ id: `c${n}`, title: `第${n}章` })) }),
     getReaderChapter: async (_book, _id, title) => ({ title, text: '在线章节的完整正文。' }),
   };

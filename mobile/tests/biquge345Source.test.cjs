@@ -1,23 +1,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const { test } = require('node:test');
-const ts = require('typescript');
+const { createSourceLoader } = require('./helpers/sourceLoader.cjs');
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures/biquge345', name + '.html'), 'utf8');
 function load(request = () => assert.fail('unexpected network')) {
-  const cache = new Map();
-  const read = name => {
-    if (cache.has(name)) return cache.get(name).exports;
-    const module = { exports: {} }; cache.set(name, module);
-    const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src', name + '.ts'), 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText;
-    vm.runInNewContext(code, { module, exports: module.exports, URL, Error,
-      require: id => id === './nativeHttp' ? { nativeRequestText: request } : read(id.slice(2)) });
-    return module.exports;
-  };
-  return read('biquge345Source');
+  return createSourceLoader(request)('biquge345Source');
 }
 const firstTitle = '第001回 宴桃园豪杰三结义 斩黄巾英雄首立功';
 const page = (text, next = '') => `<div id="neirong"><h1>${firstTitle}</h1><div id="txt">${text.repeat(30)}</div></div>${next}`;

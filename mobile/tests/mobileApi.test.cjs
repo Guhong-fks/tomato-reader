@@ -31,10 +31,6 @@ function loadApi(native, cacheReader = async (_book, _chapter, _title, _signal, 
   return load('tomatoApi');
 }
 
-const sources = [
-  { id: 'biquge5', name: '笔趣阁', searchable: true },
-];
-
 test('web completeness checks invalidate old partial chapter caches without changing native caches', async () => {
   const revisions = [];
   const api = loadApi({}, async (...args) => { revisions.push(args[5]); return { title: '标题', text: '正文' }; });
@@ -44,12 +40,9 @@ test('web completeness checks invalidate old partial chapter caches without chan
   assert.equal(revisions[1], undefined);
 });
 
-test('mobile API exposes only native sources and resolves native book links', async () => {
-  const api = loadApi({ nativeSourceList: sources, nativeResolveBook: (url) => ({ id: '42', title: url, author: '', description: '', coverUrl: '' }) });
-  const listed = await api.getDownloadSources();
-  assert.deepEqual(JSON.parse(JSON.stringify(listed)), sources);
-  listed.pop();
-  assert.equal((await api.getDownloadSources()).length, 1);
+test('mobile API resolves native book links without the unused source-list facade', async () => {
+  const api = loadApi({ nativeResolveBook: (url) => ({ id: '42', title: url, author: '', description: '', coverUrl: '' }) });
+  assert.equal(api.getDownloadSources, undefined);
   assert.equal((await api.resolveBookLink('https://example.test/book/42')).id, '42');
 });
 
@@ -57,7 +50,7 @@ test('mobile search keeps relevant ordering, source identity and warning callbac
   let warning = '';
   let progress;
   const signal = new AbortController().signal;
-  const api = loadApi({ nativeSourceList: sources, nativeSearchBooks: async (_keyword, source, onWarnings, receivedSignal, onUpdate) => {
+  const api = loadApi({ nativeSearchBooks: async (_keyword, source, onWarnings, receivedSignal, onUpdate) => {
     assert.equal(source, 'all');
     assert.equal(receivedSignal, signal);
     onWarnings('一个来源暂不可用');
@@ -82,7 +75,6 @@ test('mobile API validates composite IDs and delegates catalog and chapter reads
   const calls = [];
   const catalogCalls = [];
   const api = loadApi({
-    nativeSourceList: sources,
     nativeBookCatalog: async (...args) => {
       catalogCalls.push(args);
       const [bookId] = args;

@@ -1,5 +1,6 @@
 import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
-import { strFromU8, strToU8 } from 'fflate';
+import { strFromU8 } from 'fflate';
+import { createTxtMarkerScanner, TXT_EXPORT_HEADER, TXT_SCAN_CHUNK_BYTES } from './txtMetadata';
 
 import {
   buildEpubReaderIndex,
@@ -45,10 +46,6 @@ export type BookReaderChapter = Chapter & {
 };
 
 const INDEX_VERSION = 2;
-const EXPORT_HEADER = '=== TOMATO_BOOK_EXPORT_V1 ===';
-const CHAPTER_MARKER_PREFIX = strToU8('=== TOMATO_CHAPTER: ');
-const MAX_CHAPTER_MARKER_BYTES = 8192;
-const READ_CHUNK_BYTES = 256 * 1024;
 const STREAM_WINDOW_BYTES = 128 * 1024;
 const STREAM_LOOKAHEAD_BYTES = 16 * 1024;
 
@@ -200,70 +197,27 @@ function buildTextIndex(file: File, title: string): IndexedChapter[] {
     const size = file.size;
     if (size <= 0) throw new Error('TXT 文件内容为空');
     const header = strFromU8(readAt(handle, 0, Math.min(size, 256))).replace(/^\uFEFF/, '');
-    if (!header.startsWith(EXPORT_HEADER)) {
+    if (!header.startsWith(TXT_EXPORT_HEADER)) {
       return [{ title: stripExtension(title), locator: { kind: 'stream', start: 0, end: size } }];
     }
-    const markers = scanChapterMarkers(handle, size);
-    if (!markers.length) return [{ title: stripExtension(title), locator: { kind: 'text', start: 0, end: size } }];
-
     const chapters: IndexedChapter[] = [];
-    for (let index = 0; index < markers.length; index += 1) {
-      const marker = markers[index];
-      const end = markers[index + 1]?.lineStart ?? size;
-      if (marker.bodyStart < end) chapters.push({ title: marker.title, locator: { kind: 'text', start: marker.bodyStart, end } });
+    const scanner = createTxtMarkerScanner((chapter) => {
+      if (!chapter.hasBody) throw new Error('TXT 正文章节为空');
+      chapters.push({ title: chapter.title, locator: { kind: 'text', start: chapter.bodyStart, end: chapter.end } });
+    });
+    handle.offset = 0;
+    let offset = 0;
+    while (offset < size) {
+      const chunk = handle.readBytes(Math.min(TXT_SCAN_CHUNK_BYTES, size - offset));
+      if (!chunk.length) throw new Error('TXT 文件读取不完整');
+      scanner.push(chunk);
+      offset += chunk.length;
     }
-    if (!chapters.length) throw new Error('TXT 文件中没有可阅读的章节');
+    if (!scanner.finish()) return [{ title: stripExtension(title), locator: { kind: 'text', start: 0, end: size } }];
     return chapters;
   } finally {
     handle.close();
   }
-}
-
-function scanChapterMarkers(handle: FileHandle, fileSize: number): Array<{ title: string; lineStart: number; bodyStart: number }> {
-  const result: Array<{ title: string; lineStart: number; bodyStart: number }> = [];
-  let lineStart = 0;
-  let offset = 0;
-  let currentLine: number[] = [];
-  let candidate = true;
-  let prefixMatched = 0;
-  const processLine = (bodyStart: number) => {
-    if (candidate && prefixMatched === CHAPTER_MARKER_PREFIX.length) {
-      const line = currentLine[currentLine.length - 1] === 13 ? currentLine.slice(0, -1) : currentLine;
-      const value = strFromU8(Uint8Array.from(line));
-      const match = /^=== TOMATO_CHAPTER: (.+) ===$/.exec(value);
-      const title = match?.[1].trim();
-      if (title) result.push({ title, lineStart, bodyStart });
-    }
-    lineStart = bodyStart;
-    currentLine = [];
-    candidate = true;
-    prefixMatched = 0;
-  };
-
-  handle.offset = 0;
-  while (offset < fileSize) {
-    const chunk = handle.readBytes(Math.min(READ_CHUNK_BYTES, fileSize - offset));
-    if (!chunk.length) throw new Error('TXT 文件读取不完整');
-    for (const byte of chunk) {
-      if (byte === 10) {
-        processLine(offset + 1);
-      } else if (candidate) {
-        if (prefixMatched < CHAPTER_MARKER_PREFIX.length) {
-          if (byte === CHAPTER_MARKER_PREFIX[prefixMatched]) {
-            prefixMatched += 1;
-            currentLine.push(byte);
-          } else {
-            candidate = false;
-            currentLine = [];
-          }
-        } else if (currentLine.length < MAX_CHAPTER_MARKER_BYTES) currentLine.push(byte);
-        else { candidate = false; currentLine = []; }
-      }
-      offset += 1;
-    }
-  }
-  processLine(fileSize);
-  return result;
 }
 
 function readTextChapter(file: File, title: string, locator: TextLocator): Chapter {

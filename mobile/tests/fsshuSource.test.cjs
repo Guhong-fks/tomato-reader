@@ -1,24 +1,12 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const { test } = require('node:test');
-const ts = require('typescript');
+const { createSourceLoader } = require('./helpers/sourceLoader.cjs');
 
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures/fsshu', name), 'utf8');
 function loadSource(request) {
-  const cache = new Map();
-  const load = name => {
-    if (cache.has(name)) return cache.get(name).exports;
-    const module = { exports: {} }; cache.set(name, module);
-    const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src', name + '.ts'), 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText;
-    vm.runInNewContext(code, { module, exports: module.exports, URL, Error, AbortSignal,
-      require: id => id === './nativeHttp' ? { nativeRequestText: request } : load(id.slice(2)) });
-    return module.exports;
-  };
-  return load('fsshuSource');
+  return createSourceLoader(request, { AbortSignal })('fsshuSource');
 }
 
 test('fsshu book URLs and chapter identities are strict and source-bound', async () => {
@@ -93,6 +81,20 @@ test('fsshu live adapter fetches each recognized catalog page and propagates can
   const cancelled = loadSource(async () => { requests++; controller.abort(); return pages[0]; });
   await assert.rejects(cancelled.fsshuCatalog('1_1346', controller.signal), /取消/);
   assert.equal(requests, 1);
+});
+
+test('fsshu catalog parses each fetched HTML page once and reuses its validated author', async () => {
+  const pages = [fixture('catalog.html'), fixture('catalog-page2.html')];
+  let requests = 0, parses = 0;
+  const load = createSourceLoader(async () => pages[requests++], { AbortSignal });
+  const tree = load('htmlTree');
+  const parse = tree.parseHtml;
+  tree.parseHtml = (...args) => { parses++; return parse(...args); };
+  const catalog = await load('fsshuSource').fsshuCatalog('1_1346');
+  assert.equal(catalog.author, '罗贯中');
+  assert.equal(catalog.chapters.length, 120);
+  assert.equal(requests, 2);
+  assert.equal(parses, 2, 'each HTML response should be parsed only once');
 });
 
 test('fsshu search, catalog, and chapter stop before requests when already cancelled and after in-flight cancellation', async () => {

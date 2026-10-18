@@ -1,23 +1,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const { test } = require('node:test');
-const ts = require('typescript');
+const { createSourceLoader } = require('./helpers/sourceLoader.cjs');
 
 function loadSource(request) {
-  const cache = new Map();
-  const load = (name) => {
-    if (cache.has(name)) return cache.get(name).exports;
-    const module = { exports: {} }; cache.set(name, module);
-    const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src', name + '.ts'), 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText;
-    vm.runInNewContext(code, { module, exports: module.exports, URL, Error,
-      require: (id) => id === './nativeHttp' ? { nativeRequestText: request } : load(id.slice(2)) });
-    return module.exports;
-  };
-  return load('ixdzs8Source');
+  return createSourceLoader(request)('ixdzs8Source');
 }
 // Structures captured from public /bsearch, /read/1241/ and /novel/clist/ on 2026-10-04.
 const info = '<meta property="og:novel:read_url" content="https://ixdzs8.com/read/1241/">'

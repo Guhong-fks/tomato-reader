@@ -2,6 +2,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { strFromU8, strToU8 } from 'fflate';
 
 import { type Chapter } from './epub';
+import { createTxtMarkerScanner } from './txtMetadata';
 import { createLocalId } from './id';
 import { loadBooks, persistBook, saveTomatoUpdate, type Book, type SavedTomatoChapter } from './libraryRepository';
 import { getReaderChapter, type RemoteChapter } from './tomatoApi';
@@ -64,7 +65,7 @@ async function copyFile(source: File, destination: File): Promise<number> {
   }
   const reader = sourceOpen.call(source, FileMode?.ReadOnly ?? 'r');
   const writer = await openWriter(destination, false);
-  const markerCounter = createMarkerCounter();
+  const markerCounter = createTxtMarkerScanner();
   try {
     const size = reader.size;
     if (size == null || !reader.readBytes) throw new Error('本地 TXT 文件大小不可用');
@@ -81,35 +82,8 @@ async function copyFile(source: File, destination: File): Promise<number> {
   return markerCounter.finish();
 }
 
-function createMarkerCounter() {
-  const line: number[] = [];
-  let tooLong = false;
-  let count = 0;
-  const processLine = () => {
-    if (!tooLong) {
-      const value = strFromU8(Uint8Array.from(line)).replace(/\r$/, '');
-      const title = /^=== TOMATO_CHAPTER: (.+) ===$/.exec(value)?.[1].trim();
-      if (title) count += 1;
-    }
-    line.length = 0;
-    tooLong = false;
-  };
-  return {
-    push(bytes: Uint8Array) {
-      for (const byte of bytes) {
-        if (byte === 10) processLine();
-        else if (!tooLong) {
-          if (line.length < 8192) line.push(byte);
-          else { line.length = 0; tooLong = true; }
-        }
-      }
-    },
-    finish() { processLine(); return count; },
-  };
-}
-
 function countExportChapterMarkers(bytes: Uint8Array): number {
-  const counter = createMarkerCounter();
+  const counter = createTxtMarkerScanner();
   counter.push(bytes);
   return counter.finish();
 }

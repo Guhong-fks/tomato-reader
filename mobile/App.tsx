@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
-import { strFromU8 } from 'fflate';
+import { scanTxtMetadata } from './src/txtMetadata';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
@@ -9,7 +9,7 @@ import {
   Alert,
   View,
 } from 'react-native';
-import { importBookContent, type BookFormat, type Chapter } from './src/epub';
+import { type BookFormat, type Chapter } from './src/epub';
 import { openBookReader, deleteBookReaderIndex, type BookReaderChapter, type BookReaderSession } from './src/bookReader';
 import ReaderScreen from './src/ReaderScreen';
 import { styles } from './src/appStyles';
@@ -173,15 +173,11 @@ export default function App() {
       if (!officialChapters.length) throw new Error('第三方书库没有返回章节目录，暂时无法检查更新');
       const file = new File(book.uri);
       if (!file.exists) throw new Error('本地 TXT 文件不存在');
-      const localBytes = await file.bytes();
-      if (!strFromU8(localBytes).trimStart().startsWith('=== TOMATO_BOOK_EXPORT_V1 ===')) {
-        throw new Error('此 TXT 不是番茄阅读器下载文件，无法安全追加章节。');
-      }
-      const localContent = importBookContent(localBytes, 'txt', `${sourceTitle}.txt`);
       let downloadedIds = await loadTomatoChapterIds(book.id);
+      const localContent = scanTxtMetadata(file, { collectTitles: downloadedIds.length === 0 });
       if (downloadedIds.length === 0) {
         const matched = matchDownloadedTomatoChapters(localContent.chapters, officialChapters);
-        if (!matched || matched.length !== localContent.chapters.length) {
+        if (!matched || matched.length !== localContent.chapterCount) {
           throw new Error('无法安全地将本地章节与第三方目录对应，未修改文件。');
         }
         await saveTomatoBookSource(book.id, officialBookId, matched);
@@ -198,7 +194,7 @@ export default function App() {
 
       const controller = new AbortController();
       const result = await appendTomatoChapters(
-        { ...book, officialBookId, chapterCount: localContent.chapters.length },
+        { ...book, officialBookId, chapterCount: localContent.chapterCount },
         newChapters,
         controller.signal,
         setBookUpdateProgress,
@@ -428,7 +424,7 @@ function normalizeBookTitle(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}_]+/gu, '');
 }
 function matchDownloadedTomatoChapters(
-  localChapters: Chapter[],
+  localChapters: Pick<Chapter, 'title'>[],
   officialChapters: RemoteChapter[],
 ): Array<{ id: string; title: string; order: number }> | null {
   const matched: Array<{ id: string; title: string; order: number }> = [];

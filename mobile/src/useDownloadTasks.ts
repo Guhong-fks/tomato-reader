@@ -40,7 +40,9 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
   }, []);
 
   const updateDownloadTaskState = useCallback((task: DownloadTask) => {
-    updateDownloadTasks((current) => [task, ...current.filter((item) => item.outputBookId !== task.outputBookId)]);
+    updateDownloadTasks((current) => current.some((item) => item.outputBookId === task.outputBookId)
+      ? current.map((item) => item.outputBookId === task.outputBookId ? task : item)
+      : [...current, task]);
   }, [updateDownloadTasks]);
 
   const removeDownloadTaskState = useCallback((taskId: string) => {
@@ -62,7 +64,8 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
         pendingTasks.push(task);
       }
     }
-    updateDownloadTasks(pendingTasks);
+    // Repository rows are newest-first; scheduling owns oldest-first queue order.
+    updateDownloadTasks(pendingTasks.reverse());
   }, [updateDownloadTasks]);
 
   const isTaskActive = useCallback((taskId: string) => downloadControllers.current.has(taskId), []);
@@ -70,23 +73,23 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
   const runDownloadTask = useCallback(async (task: DownloadTask, openWhenComplete: boolean) => {
     if (downloadControllers.current.has(task.outputBookId)
       || downloadControllers.current.size >= MAX_CONCURRENT_DOWNLOAD_TASKS) return;
-    if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
-    if (/^(?:\d{1,30}$|tomato~)/.test(task.officialBookId)) {
-      const paused: DownloadTask = { ...task, status: 'paused', lastError: '番茄来源已下线，无法继续联网下载；已完成章节仍保留。' };
-      try { await persistDownloadTask(paused); } catch { /* Keep the task visible even if its status cannot be saved. */ }
-      updateDownloadTaskState(paused);
-      openWhenDownloadCompletes.current.delete(task.outputBookId);
-      optionsRef.current.setError(paused.lastError);
-      return;
-    }
-
+    // Reserve synchronously, before any await (including retired-source persistence).
     const controller = new AbortController();
     downloadControllers.current.set(task.outputBookId, controller);
+    if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
     const running: DownloadTask = { ...task, status: 'running', lastError: '' };
-    updateDownloadTaskState(running);
-    optionsRef.current.setNetworkImportError('');
-    optionsRef.current.setError('');
     try {
+      if (/^(?:\d{1,30}$|tomato~)/.test(task.officialBookId)) {
+        const paused: DownloadTask = { ...task, status: 'paused', lastError: '番茄来源已下线，无法继续联网下载；已完成章节仍保留。' };
+        try { await persistDownloadTask(paused); } catch { /* Keep the task visible even if its status cannot be saved. */ }
+        updateDownloadTaskState(paused);
+        openWhenDownloadCompletes.current.delete(task.outputBookId);
+        optionsRef.current.setError(paused.lastError);
+        return;
+      }
+      updateDownloadTaskState(running);
+      optionsRef.current.setNetworkImportError('');
+      optionsRef.current.setError('');
       await persistDownloadTask(running);
       const { book } = await downloadTomatoBook({
         title: task.title,
@@ -151,9 +154,8 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       await persistDownloadTask(task);
       pendingDownloadTasks.current.delete(task.outputBookId);
       pendingTaskId = undefined;
-      updateDownloadTaskState(task);
       if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
-      if (task.status === 'running') void runDownloadTask(task, openWhenComplete);
+      updateDownloadTaskState(task);
       return true;
     } catch (error) {
       if (pendingTaskId) {
@@ -163,7 +165,7 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       optionsRef.current.setNetworkImportError(`无法保存下载任务：${message(error)}`);
       return false;
     }
-  }, [runDownloadTask, updateDownloadTaskState, updateDownloadTasks]);
+  }, [updateDownloadTaskState, updateDownloadTasks]);
 
   const pauseDownloadTask = useCallback(async (task: DownloadTask) => {
     const controller = downloadControllers.current.get(task.outputBookId);
@@ -179,21 +181,23 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
   }, [updateDownloadTaskState]);
 
   const resumeDownloadTask = useCallback(async (task: DownloadTask, openWhenComplete: boolean) => {
-    if (task.status === 'running' || task.status === 'queued'
+    const current = downloadTasksRef.current.find((item) => item.outputBookId === task.outputBookId) ?? task;
+    if (current.status === 'running' || current.status === 'queued'
+      || pendingDownloadTasks.current.has(task.outputBookId)
       || downloadControllers.current.has(task.outputBookId)) return;
-    if (downloadControllers.current.size >= MAX_CONCURRENT_DOWNLOAD_TASKS) {
-      const queued: DownloadTask = { ...task, status: 'queued', lastError: '' };
-      try {
-        await persistDownloadTask(queued);
-        updateDownloadTaskState(queued);
-        if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
-      } catch (error) {
-        optionsRef.current.setError(`无法排队下载：${message(error)}`);
-      }
-      return;
+    const queued: DownloadTask = { ...current, status: 'queued', lastError: '' };
+    pendingDownloadTasks.current.set(task.outputBookId, queued);
+    try {
+      await persistDownloadTask(queued);
+      if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
+      updateDownloadTasks((current) => [...current.filter((item) => item.outputBookId !== task.outputBookId), queued]);
+    } catch (error) {
+      optionsRef.current.setError(`无法排队下载：${message(error)}`);
+    } finally {
+      pendingDownloadTasks.current.delete(task.outputBookId);
+      updateDownloadTasks((current) => [...current]);
     }
-    await runDownloadTask(task, openWhenComplete);
-  }, [runDownloadTask, updateDownloadTaskState]);
+  }, [updateDownloadTasks]);
 
   const discardDownloadTask = useCallback(async (task: DownloadTask) => {
     if (downloadControllers.current.has(task.outputBookId)) return;
@@ -210,8 +214,12 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
 
   useEffect(() => {
     if (options.loading) return;
-    const activeIds = new Set(downloadControllers.current.keys());
-    const runnable = selectRunnableDownloadTasks(downloadTasks, activeIds);
+    // Durable submissions still in flight reserve admissions, but cannot run until committed.
+    const occupiedIds = new Set(downloadControllers.current.keys());
+    for (const task of pendingDownloadTasks.current.values()) {
+      if (task.status === 'running') occupiedIds.add(task.outputBookId);
+    }
+    const runnable = selectRunnableDownloadTasks(downloadTasksRef.current, occupiedIds);
     for (const task of runnable) {
       void runDownloadTask(task, openWhenDownloadCompletes.current.has(task.outputBookId));
     }

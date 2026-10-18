@@ -61,7 +61,7 @@ export async function fsshuSearch(keyword: string, signal?: AbortSignal): Promis
   return parseFsshuSearch(html);
 }
 
-type Page = { title: string; chapters: Array<{ rawId: string; title: string }>; pages: number[]; pagePosition?: { current: number; total: number } };
+type Page = { title: string; author: string; chapters: Array<{ rawId: string; title: string }>; pages: number[]; pagePosition?: { current: number; total: number } };
 export function parseFsshuCatalogPage(raw: string, html: string): Page {
   bookUrl(raw);
   const root = parseHtml(html);
@@ -106,15 +106,18 @@ export function parseFsshuCatalogPage(raw: string, html: string): Page {
     pages.push(page);
   }
   if (!chapters.length) throw new Error('笔趣阁（fsshu）目录没有章节');
-  return { title, chapters, pages, pagePosition };
+  return { title, author, chapters, pages, pagePosition };
 }
 
 export function parseFsshuCatalog(raw: string, htmlPages: string[]): RemoteCatalog {
   bookUrl(raw);
   if (!htmlPages.length || htmlPages.length > 50) throw new Error('笔趣阁（fsshu）目录分页超出上限');
-  const parsed = htmlPages.map(html => parseFsshuCatalogPage(raw, html));
+  return mergeCatalogPages(raw, htmlPages.map(html => parseFsshuCatalogPage(raw, html)));
+}
+
+function mergeCatalogPages(raw: string, parsed: Page[]): RemoteCatalog {
   const pageNumbers = [...new Set(parsed[0].pages)].sort((a, b) => a - b);
-  if (pageNumbers.length && (pageNumbers.length !== htmlPages.length || pageNumbers[0] !== 1
+  if (pageNumbers.length && (pageNumbers.length !== parsed.length || pageNumbers[0] !== 1
     || pageNumbers.some((n, i) => n !== i + 1))) throw new Error('笔趣阁（fsshu）目录分页不完整');
   if (parsed.some(page => {
     const declared = [...new Set(page.pages)].sort((a, b) => a - b);
@@ -125,7 +128,7 @@ export function parseFsshuCatalog(raw: string, htmlPages: string[]): RemoteCatal
     && (page.pagePosition.current !== index + 1 || (pageNumbers.length && page.pagePosition.total !== pageNumbers.length)))) {
     throw new Error('笔趣阁（fsshu）目录分页声明不一致');
   }
-  if (declaredTotals.size === 1 && [...declaredTotals][0] !== htmlPages.length) throw new Error('笔趣阁（fsshu）目录分页不完整');
+  if (declaredTotals.size === 1 && [...declaredTotals][0] !== parsed.length) throw new Error('笔趣阁（fsshu）目录分页不完整');
   const title = parsed[0].title;
   if (parsed.some(page => page.title !== title)) throw new Error('笔趣阁（fsshu）目录分页书名不一致');
   const chapters: RemoteCatalog['chapters'] = [];
@@ -140,7 +143,7 @@ export function parseFsshuCatalog(raw: string, htmlPages: string[]): RemoteCatal
     chapters.push({ id: sourceRef(SOURCE, `${raw}_${chapter.rawId}`), title: chapter.title });
   }
   if (!chapters.length) throw new Error('笔趣阁（fsshu）目录没有章节');
-  return { title, author: clean(elements(parseHtml(htmlPages[0]), node => node.tag === 'meta' && node.attrs.property === 'og:novel:author')[0]?.attrs.content ?? ''), sourceId: SOURCE, sourceName: NAME, chapters };
+  return { title, author: parsed[0].author, sourceId: SOURCE, sourceName: NAME, chapters };
 }
 export async function fsshuCatalog(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
   const firstUrl = bookUrl(raw);
@@ -151,13 +154,13 @@ export async function fsshuCatalog(raw: string, signal?: AbortSignal): Promise<R
   if (pageNumbers.length && (pageNumbers[0] !== 1 || pageNumbers.some((n, i) => n !== i + 1) || pageNumbers.length > 50)) {
     throw new Error('笔趣阁（fsshu）目录分页无法安全识别');
   }
-  const htmlPages = [firstHtml];
+  const parsed = [first];
   for (let page = 2; page <= pageNumbers.length; page += 1) {
     const url = `${BASE}/biquge/${raw}/index_${page}.html`;
     const html = await SITE.requestText(url, signal);
-    htmlPages.push(html);
+    parsed.push(parseFsshuCatalogPage(raw, html));
   }
-  return parseFsshuCatalog(raw, htmlPages);
+  return mergeCatalogPages(raw, parsed);
 }
 
 function normalizedTitle(value: string): string {

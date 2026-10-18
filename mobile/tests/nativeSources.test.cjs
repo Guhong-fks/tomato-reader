@@ -50,6 +50,13 @@ const biquge345Search = fixture('biquge345/search.html');
 const shucheng51Search = fixture('shucheng51/search.html');
 const biqugeChapterPage1 = '<h1>第一回 宴桃园豪杰三结义 斩黄巾英雄首立功-《三国演义》</h1><article>第一页的完整正文。</article>';
 
+test('native source registry preserves the seven searchable sources in display order without fetching', () => {
+  const { api } = sourceApi(() => assert.fail('listing sources must not fetch'));
+  assert.deepEqual(Array.from(api.nativeSourceList, ({ id }) => id),
+    ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt', 'shucheng51']);
+  assert.ok(api.nativeSourceList.every(({ name, searchable }) => name && searchable));
+});
+
 function sourceApi(nativeRequestText, overrides = {}, globals = {}) {
   const load = modules({ './nativeHttp': { nativeRequestText }, ...overrides }, globals);
   return { api: load('nativeSources'), identity: load('sourceIdentity') };
