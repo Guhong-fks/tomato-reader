@@ -11,8 +11,8 @@ The app has two user-initiated update paths:
 2. In the GitHub repository settings, add repository variable `EAS_PROJECT_ID` with that UUID.
 3. Create an Expo access token and add it as repository secret `EXPO_TOKEN`.
 4. Publish a signed APK Release first. The OTA workflow reads its stable tag and uses that version as the update runtime, so JavaScript updates cannot cross an APK's native runtime boundary.
-5. Run **Actions → Publish hot update**, enter a short message, and publish to the `production` channel.
-6. Build a new APK after setting `EAS_PROJECT_ID`; the project ID and production channel are embedded in that binary. Older binaries without an OTA URL need a full APK update first.
+5. Run **Actions → Publish hot update**, enter a short message, and publish to the `preview` channel.
+6. Build a new APK after setting `EAS_PROJECT_ID`; the project ID and preview channel are embedded in that binary. Older binaries without an OTA URL need a full APK update first.
 
 Without `EAS_PROJECT_ID`, OTA is explicitly disabled in the app and the update center explains that the channel is not configured. No Expo credentials or project ID are committed to this repository.
 
@@ -35,4 +35,4 @@ The current on-device QA install is signed with Android's debug certificate. And
 
 ## Local OTA-enabled build
 
-Set `EAS_PROJECT_ID` in the build environment before running Expo prebuild or creating a production APK. To publish from a trusted development machine, authenticate with EAS and use the same `production` channel. Do not put `EXPO_TOKEN` in source files or commit local environment files.
+Set `EAS_PROJECT_ID` in the build environment before running Expo prebuild or creating a production APK. To publish from a trusted development machine, authenticate with EAS and use the same `preview` channel. Do not put `EXPO_TOKEN` in source files or commit local environment files.

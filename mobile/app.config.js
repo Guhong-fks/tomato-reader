@@ -11,7 +11,7 @@ module.exports = ({ config }) => {
 
   if (projectId) {
     updates.url = `https://u.expo.dev/${projectId}`;
-    updates.requestHeaders = { 'expo-channel-name': 'production' };
+    updates.requestHeaders = { 'expo-channel-name': 'preview' };
   }
 
   return {

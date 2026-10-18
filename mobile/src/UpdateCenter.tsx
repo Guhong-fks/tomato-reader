@@ -22,7 +22,7 @@ export default function UpdateCenter({ visible, onClose }: UpdateCenterProps) {
   const appVersion = Application.nativeApplicationVersion || '1.0.0';
   const [otaPhase, setOtaPhase] = useState<OtaPhase>(canUseOta ? 'idle' : 'disabled');
   const [otaMessage, setOtaMessage] = useState(canUseOta
-    ? '检查 production 通道中的轻量更新。'
+    ? '检查 preview 通道中的轻量更新。'
     : '当前安装包未配置 EAS 热更新通道，完成 EAS 项目配置并重装 APK 后可用。');
   const [apkPhase, setApkPhase] = useState<ApkPhase>('idle');
   const [apkMessage, setApkMessage] = useState('从本项目的 GitHub Releases 检查稳定版安装包。');

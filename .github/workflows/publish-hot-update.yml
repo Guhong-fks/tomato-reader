@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   publish:
-    name: Publish production OTA update
+    name: Publish preview OTA update
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -59,10 +59,10 @@ jobs:
           fi
           node scripts/set-release-version.cjs "$latest_tag"
 
-      - name: Publish update to production channel
+      - name: Publish update to preview channel
         working-directory: mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           UPDATE_MESSAGE: ${{ inputs.message }}
-        run: npx eas-cli@latest update --channel production --message "$UPDATE_MESSAGE" --environment production --non-interactive
+        run: npx eas-cli@latest update --channel preview --message "$UPDATE_MESSAGE" --non-interactive
