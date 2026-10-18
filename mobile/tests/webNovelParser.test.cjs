@@ -46,6 +46,37 @@ test('chapter body excludes hidden descendants, navigation links and advertising
   assert.equal(parser.parseWebChapter(hidden, 'https://example.org/book/1.html', '备用').text, prose);
 });
 
+test('chapter density fallback ignores age-gate and dialog overlays on directory pages', () => {
+  const gate = 'This website contains material intended for adults. Please confirm your age before continuing. '.repeat(4);
+  const html = `<h1>测试小说</h1><section class="alice-index-card">
+    <h2>章节目录</h2><div class="alice-index-list">
+      <a href="/book/1.html">第一章 开始</a><a href="/book/2.html">第二章 继续</a>
+    </div></section><div class="alice-age-gate show" role="dialog" aria-modal="true">
+      <h2>年龄验证</h2><p>${gate}</p><button>Enter</button></div>`;
+  assert.throws(() => parser.parseWebChapter(html, 'https://example.org/index/1/', ''), /未识别到正文容器/);
+});
+
+test('chapter ignores verification copy inside an overlay when the underlying reader body is available', () => {
+  const html = `<article><h1>第一章 山路</h1><div id="content"><p>${prose}</p></div></article>
+    <div class="verification-modal" role="dialog" aria-modal="true"><h2>人机验证</h2><p>请完成验证后继续。</p></div>`;
+  const chapter = parser.parseWebChapter(html, 'https://example.org/book/1.html', '备用');
+  assert.equal(chapter.title, '第一章 山路');
+  assert.equal(chapter.text, prose);
+});
+
+test('chapter extraction prefers the reader node over its article wrapper and controls', () => {
+  const html = `<article id="acontent" class="alice-reader-card">
+    <div class="fullbar"><span>背景色：</span><a>淡蓝海洋</a><span>字体：</span><a>很小</a></div>
+    <header class="alice-reader-head"><h1>第一章 山路</h1><button>阅读设置</button></header>
+    <div id="rtext" class="readcontent alice-reader-content"><p>${prose}</p><p>第二段正文。</p></div>
+    <nav class="alice-reader-nav"><a href="1_2.html">下一页</a></nav>
+  </article><div class="alice-age-gate show" role="dialog"><p>弹窗文字不属于章节。</p></div>`;
+  const chapter = parser.parseWebChapter(html, 'https://example.org/book/1.html', '备用');
+  assert.equal(chapter.title, '第一章 山路');
+  assert.equal(chapter.text, `${prose}\n\n第二段正文。`);
+  assert.equal(chapter.nextPageUrl, 'https://example.org/book/1_2.html');
+});
+
 test('chapter refuses ambiguous or unsupported next-page targets instead of returning a partial chapter', () => {
   for (const href of ['1_3.html', '1_1.html', '1.html', '2_2.html', '?page=2', '1_2.html?page=2',
     'javascript:nextPage()', '#page2', 'https://foreign.example/book/1_2.html', '/other/1_2.html']) {
@@ -212,6 +243,35 @@ test('hash-only pagination links are ignored rather than treated as unsupported 
     <div class="pagination"><a href="#page-2">2</a></div>`;
   const catalog = parser.parseWebCatalog(html, 'https://example.org/book/');
   assert.deepEqual(JSON.parse(JSON.stringify(catalog.pageUrls)), []);
+});
+
+test('catalog follows the numeric index route and collects every page from its selector', () => {
+  const options = Array.from({ length: 33 }, (_, index) => {
+    const page = index + 1;
+    const href = page === 1 ? '/index/2850/' : `/index/2850/${page}/`;
+    return `<option value="${href}"${page === 15 ? ' selected' : ''}>${page}</option>`;
+  }).join('');
+  const chapters = Array.from({ length: 50 }, (_, index) => {
+    const number = index + 701;
+    const id = number + 326895;
+    return `<a href="/book/2850/${id}.html" title="第${number}章 测试章节"><span>第${number}章 测试章节</span></a>`;
+  }).join('');
+  const gate = 'This website contains material intended for adults. Please confirm your age. '.repeat(4);
+  const html = `<title>神秘复苏最新章节目录_第一站</title><section class="alice-index-card alice-index-list-card">
+    <div class="alice-index-head"><h1>神秘复苏</h1><p>作者：佛前献花 · 共 1612 章</p></div>
+    <div class="alice-index-title"><h2>章节目录</h2><div class="alice-index-pager">
+      <a href="/index/2850/14/">上一页</a><select id="indexselect">${options}</select><a href="/index/2850/16/">下一页</a>
+    </div></div><div class="alice-index-list">${chapters}</div></section>
+    <div class="alice-age-gate show" role="dialog" aria-modal="true"><h2>年龄验证</h2><p>${gate}</p></div>`;
+  const catalog = parser.parseWebCatalog(html, 'https://www.diyizhan.org/index/2850/15/');
+  assert.equal(catalog.title, '神秘复苏');
+  assert.equal(catalog.chapters.length, 50);
+  assert.equal(catalog.chapters[0].title, '第701章 测试章节');
+  assert.equal(catalog.pageUrls.length, 32);
+  assert.ok(catalog.pageUrls.includes('https://www.diyizhan.org/index/2850/'));
+  assert.ok(catalog.pageUrls.includes('https://www.diyizhan.org/index/2850/14/'));
+  assert.ok(catalog.pageUrls.includes('https://www.diyizhan.org/index/2850/16/'));
+  assert.ok(!catalog.pageUrls.includes('https://www.diyizhan.org/index/2850/15/'));
 });
 
 test('catalog rejects search pages and pages without a multi-chapter catalog', () => {

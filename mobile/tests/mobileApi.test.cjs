@@ -40,7 +40,7 @@ test('web completeness checks invalidate old partial chapter caches without chan
   const api = loadApi({}, async (...args) => { revisions.push(args[5]); return { title: '标题', text: '正文' }; });
   await api.getReaderChapter('web~Ym9vaw', 'web~Y2hhcHRlcg', '标题');
   await api.getReaderChapter('alpha~MTAw', 'alpha~MTE', '标题');
-  assert.equal(revisions[0], 'web-complete-body-v2');
+  assert.equal(revisions[0], 'web-complete-body-v3');
   assert.equal(revisions[1], undefined);
 });
 

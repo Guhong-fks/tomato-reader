@@ -6,6 +6,7 @@ const CHAPTER_TITLE = /(?:第\s*[\d零〇一二三四五六七八九十百千万
 const DROP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'head', 'nav', 'header', 'footer', 'aside', 'form', 'button', 'iframe']);
 const SKIP_WORDS = /(?:^|[\s_-])(?:ad|ads|adbox|adsbygoogle|advert|advertising|advertisement|banner|promo|promotion|sponsor|sponsored|recommend|recommended|related|latest|newest|recent|footer|navbar|navigation|sidebar|search|result|hot|share|comment|login|register)(?:$|[\s_-])|(?:广告|推广|赞助|推荐内容)/i;
 const BODY_SKIP_WORDS = /(?:^|[\s_-])(catalog|chapterlist|chapter-list|book_list2|listmain|pagination)(?:$|[\s_-])/i;
+const OVERLAY_LABEL = /(?:^|[\s_-])(?:modal|dialog|overlay|popup|pop-up|lightbox|age[-_ ]?gate|cookie[-_ ]?(?:banner|consent)|consent[-_ ]?banner|interstitial)(?:$|[\s_-])/i;
 
 export type WebChapterRef = { url: string; title: string };
 export type WebCatalog = { title: string; author: string; chapters: WebChapterRef[]; pageUrls: string[] };
@@ -64,9 +65,23 @@ function hiddenNode(node: HtmlNode): boolean {
     /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!important\s*)?(?:;|$)/i.test(node.attrs.style ?? '');
 }
 
+function overlayNode(node: HtmlNode): boolean {
+  const role = (node.attrs.role ?? '').toLowerCase();
+  return node.tag === 'dialog' || role === 'dialog' || role === 'alertdialog' ||
+    node.attrs['aria-modal']?.toLowerCase() === 'true' || OVERLAY_LABEL.test(nodeLabel(node));
+}
+
+function hasOverlayAncestor(node: HtmlNode): boolean {
+  for (let current: HtmlNode | undefined = node; current; current = current.parent) {
+    if (overlayNode(current)) return true;
+    if (current.tag === 'body' || current.tag === '#root') break;
+  }
+  return false;
+}
+
 function forbiddenAncestor(node: HtmlNode): boolean {
   for (let current: HtmlNode | undefined = node; current; current = current.parent) {
-    if (hiddenNode(current) || DROP_TAGS.has(current.tag) || SKIP_WORDS.test(nodeLabel(current))) return true;
+    if (hiddenNode(current) || DROP_TAGS.has(current.tag) || overlayNode(current) || SKIP_WORDS.test(nodeLabel(current))) return true;
     if (current.tag === 'body' || current.tag === '#root') break;
   }
   return false;
@@ -100,9 +115,8 @@ function ignoredTitleHeading(node: HtmlNode): boolean {
   const headingText = clean(textContent(node));
   if (/^(?:登录|注册|login|sign\s*in|sign\s*up)/i.test(headingText)) return true;
   for (let current: HtmlNode | undefined = node; current; current = current.parent) {
-    const role = (current.attrs.role ?? '').toLowerCase();
-    if (current.tag === 'form' || role === 'dialog' || current.attrs['aria-modal'] === 'true' ||
-      /(?:^|[\s_-])(login|dialog|modal|overlay|popup)(?:$|[\s_-])/i.test(nodeLabel(current))) return true;
+    if (current.tag === 'form' || overlayNode(current) ||
+      /(?:^|[\s_-])(?:login|register)(?:$|[\s_-])/i.test(nodeLabel(current))) return true;
     if (current.tag === '#root' || current.tag === 'body') break;
   }
   return false;
@@ -183,19 +197,45 @@ function chapterCountInside(container: HtmlNode, anchors: HtmlNode[]): number {
   }).length;
 }
 
+type NumericIndexPage = { family: string; page: number };
+
+function numericIndexPage(pathname: string): NumericIndexPage | undefined {
+  const match = pathname.match(/^(.*\/index\/\d+)(?:\/(\d+))?\/?$/i);
+  if (!match) return undefined;
+  return { family: `${match[1]}/`, page: Number(match[2] ?? 1) };
+}
+
+function inCatalogPager(node: HtmlNode): boolean {
+  for (let current: HtmlNode | undefined = node; current; current = current.parent) {
+    if (/(?:^|[\s_-])(?:pagination|pager|pagebar|pages|indexselect|catalogselect)(?:$|[\s_-])/i.test(nodeLabel(current))) return true;
+    if (current.tag === 'body' || current.tag === '#root') break;
+  }
+  return false;
+}
+
 function catalogPageUrls(root: HtmlNode, base: string, origin: string): string[] {
   const current = new URL(base);
+  const currentRoute = numericIndexPage(current.pathname);
   const directory = current.pathname.endsWith('/') ? current.pathname : current.pathname.slice(0, current.pathname.lastIndexOf('/') + 1);
   const output: string[] = [];
   const seen = new Set<string>();
-  for (const anchor of elements(root, (node) => node.tag === 'a' && !!node.attrs.href && !forbiddenAncestor(node))) {
-    const resolved = sameOriginUrl(anchor.attrs.href, base, origin);
-    if (!resolved) continue;
+  const candidates = elements(root, (node) =>
+    (node.tag === 'a' && !!node.attrs.href && !forbiddenAncestor(node)) ||
+    (node.tag === 'option' && !!node.attrs.value && inCatalogPager(node)));
+  for (const candidate of candidates) {
+    const href = candidate.attrs.href ?? candidate.attrs.value ?? '';
+    const resolved = sameOriginUrl(href, base, origin);
+    if (!resolved || resolved === base || seen.has(resolved)) continue;
     const url = new URL(resolved);
-    const match = url.pathname.match(/^(.+\/)(?:index[_-]?(\d+)\.html|page[_-]?(\d+)\.html)$/i);
-    if (!match || match[1] !== directory) continue;
-    const page = Number(match[2] ?? match[3]);
-    if (page < 2 || page > 200 || seen.has(resolved)) continue;
+    if (currentRoute) {
+      const route = numericIndexPage(url.pathname);
+      if (!route || route.family !== currentRoute.family || route.page < 1 || route.page > 200) continue;
+    } else {
+      const match = url.pathname.match(/^(.+\/)(?:index[_-]?(\d+)\.html|page[_-]?(\d+)\.html)$/i);
+      if (!match || match[1] !== directory) continue;
+      const page = Number(match[2] ?? match[3]);
+      if (page < 2 || page > 200) continue;
+    }
     seen.add(resolved);
     output.push(resolved);
   }
@@ -204,29 +244,43 @@ function catalogPageUrls(root: HtmlNode, base: string, origin: string): string[]
 
 function hasUnknownCatalogPagination(root: HtmlNode, base: string, origin: string, accepted: string[]): boolean {
   const current = new URL(base);
+  const currentRoute = numericIndexPage(current.pathname);
   const directory = current.pathname.endsWith('/') ? current.pathname : current.pathname.slice(0, current.pathname.lastIndexOf('/') + 1);
-  for (const anchor of elements(root, (node) => node.tag === 'a' && !!node.attrs.href)) {
-    let inPager = false;
-    for (let current: HtmlNode | undefined = anchor; current; current = current.parent) {
-      if (/(?:^|[\s_-])(pagination|pager|pagebar|pages)(?:$|[\s_-])/i.test(nodeLabel(current))) { inPager = true; break; }
-      if (current.tag === 'body' || current.tag === '#root') break;
+  const knownTarget = (resolved: string) => {
+    if (resolved === base || accepted.includes(resolved)) return true;
+    const target = new URL(resolved);
+    if (currentRoute) {
+      const route = numericIndexPage(target.pathname);
+      return !!route && route.family === currentRoute.family && route.page >= 1 && route.page <= 200;
     }
+    const page = target.pathname.match(/^(.+\/)(?:index[_-]?(\d+)\.html|page[_-]?(\d+)\.html)$/i);
+    return !!page && page[1] === directory && Number(page[2] ?? page[3]) === 1;
+  };
+  const anchors = elements(root, (node) => node.tag === 'a' && !!node.attrs.href && !forbiddenAncestor(node));
+  for (const anchor of anchors) {
+    const inPager = inCatalogPager(anchor);
     const label = clean(textContent(anchor));
     const isNext = /^(?:下一页|下页|next|›|»|>+)$/i.test(label) || /下一页|下页|next-page/i.test(`${anchor.attrs.id ?? ''} ${anchor.attrs.class ?? ''}`);
-    if ((anchor.attrs.href ?? '').trim().startsWith('#')) continue;
-    if (!inPager && !isNext) continue;
+    if ((anchor.attrs.href ?? '').trim().startsWith('#') || (!inPager && !isNext)) continue;
     const resolved = sameOriginUrl(anchor.attrs.href, base, origin);
-    if (!resolved || accepted.includes(resolved)) continue;
-    const path = new URL(resolved).pathname;
-    const validPageOne = path.match(/^(.+\/)(?:index[_-]?(\d+)\.html|page[_-]?(\d+)\.html)$/i);
-    if (!validPageOne || validPageOne[1] !== directory || Number(validPageOne[2] ?? validPageOne[3]) !== 1) return true;
+    if (!resolved || !knownTarget(resolved)) return true;
+  }
+  for (const option of elements(root, (node) => node.tag === 'option' && !!node.attrs.value && inCatalogPager(node))) {
+    if (option.attrs.value.trim().startsWith('#')) continue;
+    const resolved = sameOriginUrl(option.attrs.value, base, origin);
+    if (!resolved || !knownTarget(resolved)) return true;
   }
   return false;
 }
 
+function textOutsideOverlays(node: HtmlNode): string {
+  if (hiddenNode(node) || overlayNode(node) || DROP_TAGS.has(node.tag)) return '';
+  return node.children.map((child) => typeof child === 'string' ? child : textOutsideOverlays(child)).join(' ');
+}
+
 function looksLikeChallenge(root: HtmlNode): boolean {
-  const visible = [titleFrom(root), ...elements(root, (node) => node.tag === 'h1' || node.tag === 'title').map(textContent),
-    clean(textContent(root)).slice(0, 800)].join(' ');
+  const headings = elements(root, (node) => (node.tag === 'h1' || node.tag === 'title') && !hasOverlayAncestor(node)).map(textContent);
+  const visible = [titleFrom(root), ...headings, clean(textOutsideOverlays(root)).slice(0, 800)].join(' ');
   return /(验证码|人机验证|安全验证|访问验证|请完成验证|checking your browser|just a moment|access denied|页面加载失败|加载失败|404 not found|小说不存在)/i.test(visible);
 }
 
@@ -235,7 +289,7 @@ export function parseWebCatalog(html: string, inputUrl: string): WebCatalog {
   const url = new URL(urlText);
   const root = parseHtml(stripEmbeddedDocuments(html));
   const docTitle = elements(root, (node) => node.tag === 'title').map(textContent).join(' ');
-  const h1Text = elements(root, (node) => node.tag === 'h1').map(textContent).join(' ');
+  const h1Text = elements(root, (node) => node.tag === 'h1' && !hasOverlayAncestor(node)).map(textContent).join(' ');
   if (/搜索|search\s*result|搜索结果/i.test(`${docTitle} ${h1Text}`) || looksLikeChallenge(root)) {
     throw new Error('页面不是可识别的小说目录');
   }
@@ -290,7 +344,7 @@ function bodyExcluded(node: HtmlNode): boolean {
     const surrounding = parent?.children.filter((child) => typeof child === 'string').join('') ?? '';
     if (!/[\p{L}\p{N}]/u.test(surrounding) || !/[。！？.!?，,]/.test(surrounding)) return true;
   }
-  return hiddenNode(node) || DROP_TAGS.has(node.tag) || SKIP_WORDS.test(nodeLabel(node)) || BODY_SKIP_WORDS.test(nodeLabel(node)) ||
+  return hiddenNode(node) || DROP_TAGS.has(node.tag) || overlayNode(node) || SKIP_WORDS.test(nodeLabel(node)) || BODY_SKIP_WORDS.test(nodeLabel(node)) ||
     ['h1', 'h2', 'h3', 'h4', 'title', 'meta', 'link'].includes(node.tag);
 }
 
@@ -312,14 +366,15 @@ function collectBody(node: HtmlNode): string {
 }
 
 function contentContainers(root: HtmlNode): HtmlNode[] {
-  const explicit = elements(root, (node) => {
+  const named = elements(root, (node) => {
     const id = (node.attrs.id ?? '').toLowerCase();
     const classes = (node.attrs.class ?? '').toLowerCase().split(/\s+/);
     return ['content', 'chaptercontent', 'booktxt', 'nr'].includes(id) ||
-      classes.some((name) => ['read-content', 'readcontent', 'chapter-content', 'chaptercontent', 'booktxt', 'content-main'].includes(name)) ||
-      node.tag === 'article';
+      classes.some((name) => ['read-content', 'readcontent', 'chapter-content', 'chaptercontent', 'booktxt', 'content-main'].includes(name));
   }).filter((node) => !forbiddenAncestor(node));
-  if (explicit.length) return explicit.sort((a, b) => collectBody(b).length - collectBody(a).length);
+  if (named.length) return named.sort((a, b) => collectBody(b).length - collectBody(a).length);
+  const articles = elements(root, (node) => node.tag === 'article' && !forbiddenAncestor(node));
+  if (articles.length) return articles.sort((a, b) => collectBody(b).length - collectBody(a).length);
   // Unknown layouts must contain prose, not just a large cluster of links.
   return elements(root, (node) => ['div', 'section', 'main'].includes(node.tag) && !forbiddenAncestor(node) && !bodyExcluded(node))
     .map((node) => {
@@ -347,7 +402,7 @@ function chapterNextPage(root: HtmlNode, currentUrl: string, title: string): Pic
     let hidden = false;
     let inPager = false;
     for (let node: HtmlNode | undefined = anchor; node; node = node.parent) {
-      if (hiddenNode(node) || ['script', 'style', 'noscript'].includes(node.tag) || SKIP_WORDS.test(nodeLabel(node))) { hidden = true; break; }
+      if (hiddenNode(node) || overlayNode(node) || ['script', 'style', 'noscript'].includes(node.tag) || SKIP_WORDS.test(nodeLabel(node))) { hidden = true; break; }
       if (/(?:^|[\s_-])(?:pagination|pager|pagebar|pages)(?:$|[\s_-])/i.test(nodeLabel(node))) inPager = true;
     }
     if (hidden) continue;

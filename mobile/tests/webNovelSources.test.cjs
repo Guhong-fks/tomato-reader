@@ -264,6 +264,83 @@ test('chapter entry validates catalog membership and opens the selected rendered
   assert.deepEqual(requests, [directory]);
 });
 
+test('DiyiZhan chapter entry ignores overlays, follows its numeric catalog pages, and merges chapter pages', async () => {
+  const directory = 'https://www.diyizhan.org/index/2850/';
+  const chapterUrl = 'https://www.diyizhan.org/book/2850/327598.html';
+  const secondChapterPage = 'https://www.diyizhan.org/book/2850/327598_2.html';
+  const chapterPages = [
+    [
+      { url: 'https://www.diyizhan.org/book/2850/327596.html', title: '第701章 第一章测试' },
+      { url: 'https://www.diyizhan.org/book/2850/327597.html', title: '第702章 第二章测试' },
+    ],
+    [
+      { url: chapterUrl, title: '第703章 测试章节' },
+      { url: 'https://www.diyizhan.org/book/2850/327599.html', title: '第704章 第四章测试' },
+    ],
+    [
+      { url: 'https://www.diyizhan.org/book/2850/327600.html', title: '第705章 第五章测试' },
+      { url: 'https://www.diyizhan.org/book/2850/327601.html', title: '第706章 第六章测试' },
+    ],
+  ];
+  const pageUrl = (page) => page === 1 ? directory : `${directory}${page}/`;
+  const optionHtml = Array.from({ length: 3 }, (_, index) => {
+    const page = index + 1;
+    const value = pageUrl(page).replace(directory, '/index/2850/');
+    return `<option value="${value}">${page}</option>`;
+  }).join('');
+  const catalogPage = (page) => {
+    const previousUrl = page === 2 ? '/index/2850/' : `/index/2850/${page - 1}/`;
+    const previous = page > 1 ? `<a href="${previousUrl}">上一页</a>` : '';
+    const next = page < 3 ? `<a href="/index/2850/${page + 1}/">下一页</a>` : '';
+    const links = chapterPages[page - 1].map(({ url, title }) =>
+      `<a href="${new URL(url).pathname}" title="${title}"><span>${title}</span></a>`).join('');
+    return `<html><head><title>神秘复苏最新章节目录_第一站</title></head><body>
+      <section class="alice-index-card"><div class="alice-index-head"><h1>神秘复苏</h1></div></section>
+      <section class="alice-index-card alice-index-list-card"><div class="alice-index-title"><h2>章节目录</h2>
+        <div class="alice-index-pager">${previous}<select id="indexselect">${optionHtml}</select>${next}</div>
+      </div><div class="alice-index-list">${links}</div></section>
+      <div class="alice-age-gate show" role="dialog" aria-modal="true"><h2>人机验证</h2><p>请完成验证后继续。</p>
+        <a href="/book/2850/999999.html">第999章 弹窗伪章节</a></div></body></html>`;
+  };
+  const longBody = '这是章节正文内容，用来验证弹窗不会污染正文，并且章节分页可以完整合并。'.repeat(3);
+  const bodyPage = (page) => {
+    const title = `第703章 测试章节（${page}/2）`;
+    const next = page === 1
+      ? `<a id="linkNext" href="${new URL(secondChapterPage).pathname}">下一页</a>`
+      : '<a href="/book/2850/327599.html">下一章</a>';
+    const text = page === 1 ? '正文第一页。' : '正文第二页。';
+    return `<html><head><title>${title} - 神秘复苏</title></head><body>
+      <article id="acontent" class="alice-reader-card"><div class="fullbar"><span>背景色：</span><span>字体：</span></div>
+        <header class="alice-reader-head"><h1>${title}</h1><p>神秘复苏 · 佛前献花 · ${page} / 2</p></header>
+        <div id="rtext" class="readcontent alice-reader-content"><p>${text}${longBody}</p></div>
+        <nav class="alice-reader-nav">${next}</nav></article>
+      <a href="/index/2850/">目录</a><div class="alice-age-gate show" role="dialog"><p>年龄验证弹窗内容。</p></div>
+    </body></html>`;
+  };
+  const documents = new Map(chapterPages.map((_, index) => [pageUrl(index + 1), catalogPage(index + 1)]));
+  documents.set(chapterUrl, bodyPage(1));
+  documents.set(secondChapterPage, bodyPage(2));
+  const requests = [];
+  const { api, identity } = sourceApi(async (url) => {
+    requests.push(url);
+    if (!documents.has(url)) throw new Error(`unexpected page request: ${url}`);
+    return { url, html: documents.get(url) };
+  });
+
+  const entry = await api.inspectWebResource({ url: chapterUrl, html: bodyPage(1) });
+  assert.equal(entry.book.id, identity.sourceRef('web', directory));
+  assert.equal(entry.chapterIndex, 2);
+  assert.equal(entry.catalog.chapters.length, 6);
+  assert.equal(entry.initialChapter.title, '第703章 测试章节');
+  assert.ok(entry.initialChapter.text.includes('正文第一页。'));
+  assert.ok(entry.initialChapter.text.includes('正文第二页。'));
+  assert.ok(!entry.initialChapter.text.includes('背景色'));
+  assert.ok(!entry.initialChapter.text.includes('年龄验证'));
+  assert.ok(!entry.catalog.chapters.some(({ title }) => title.includes('弹窗伪章节')));
+  assert.ok(!requests.includes(chapterUrl));
+  assert.ok(requests.includes(secondChapterPage));
+});
+
 test('chapter entry refuses same-title chapters absent from the discovered catalog', async () => {
   const { api } = sourceApi(async (url) => ({ url, html:
     '<h1>其他书</h1><div id="list"><a href="10.html">第一章</a><a href="20.html">第二章</a></div>' }));
