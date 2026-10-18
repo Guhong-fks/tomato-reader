@@ -42,7 +42,7 @@ function isReaderChapter(value: unknown): value is ReaderChapter {
 }
 
 // Four seeded FNV-1a passes keep paths short and filesystem-safe. Stored IDs are
-// still compared on read, and colliding identities take the next free suffix.
+// compared on read, and colliding identities take the next free suffix.
 function hashIdentity(identity: string): string {
   const hashes = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
   for (let pass = 0; pass < hashes.length; pass += 1) {

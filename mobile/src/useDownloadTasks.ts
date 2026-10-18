@@ -73,7 +73,7 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
   const runDownloadTask = useCallback(async (task: DownloadTask, openWhenComplete: boolean) => {
     if (downloadControllers.current.has(task.outputBookId)
       || downloadControllers.current.size >= MAX_CONCURRENT_DOWNLOAD_TASKS) return;
-    // Reserve synchronously, before any await (including retired-source persistence).
+    // Reserve synchronously before any await, including when saving an unavailable-source task.
     const controller = new AbortController();
     downloadControllers.current.set(task.outputBookId, controller);
     if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);

@@ -1,6 +1,6 @@
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
-// Legacy source IDs match Python. The phone-only web source encodes canonical URLs.
+// Source references use `site~base64url`; web references encode canonical URLs.
 export function sourceRef(site: string, raw: string): string {
   const validRaw = site === 'web' ? /^https?:\/\/[\x21-\x7e]{1,1528}$/.test(raw) && raw.length <= 1536
     : /^[A-Za-z0-9_-]{1,180}$/.test(raw);

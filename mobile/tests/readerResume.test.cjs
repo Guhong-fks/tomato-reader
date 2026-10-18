@@ -81,7 +81,7 @@ const scroll = (list, y) => list.onScroll({ nativeEvent: { contentOffset: { y } 
 
 test('delayed content layout restores saved position instead of overwriting it with startup zero', async () => {
   const h = harness(), list = h.render();
-  h.timers(); // The old 80ms restore fires before the native list is ready.
+  h.timers(); // The scheduled 80ms restore runs before the native list is ready.
   scroll(list, 0);
   layout(list);
   list.onContentSizeChange(360, 4000);

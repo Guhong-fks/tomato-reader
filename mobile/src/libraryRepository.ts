@@ -5,16 +5,15 @@ import type { BookFormat } from './epub';
 export type Book = {
   id: string;
   title: string;
-  // Stable source name used for legacy update matching after the shelf title is edited.
+  // Original source title used for update matching when the shelf title is edited.
   sourceTitle?: string | null;
   uri: string;
   format: BookFormat;
   createdAt: number;
   chapterCount: number;
-  // Legacy column: numeric Tomato ID or opaque "source~token" remote identity.
-  // Keeping the column preserves existing shelves and recovery records.
+  // Remote source identity; active sources use opaque "source~token" references.
   officialBookId?: string | null;
-  // Missing on legacy/local books; online entries reference a catalog, not a file.
+  // Local books read a file; online books resolve chapters from a catalog.
   readingMode?: 'local' | 'online';
 };
 
@@ -94,8 +93,8 @@ async function migrateUnversionedLegacySchema(db: SQLite.SQLiteDatabase) {
     );
   `);
 
-  // user_version was not recorded by older releases. This one-time bridge
-  // recognizes their known layouts; subsequent schema changes are versioned.
+  // Identify an unversioned database from its known table layouts, then record
+  // the schema version used by subsequent numbered migrations.
   const bookColumns = new Set((await db.getAllAsync<{ name: string }>('PRAGMA table_info(books)')).map((column) => column.name));
   if (!bookColumns.has('readingMode')) await db.execAsync("ALTER TABLE books ADD COLUMN readingMode TEXT NOT NULL DEFAULT 'local'");
   if (!bookColumns.has('officialBookId')) await db.execAsync('ALTER TABLE books ADD COLUMN officialBookId TEXT');
@@ -125,7 +124,7 @@ async function migrateDownloadTasksToMultipleRows(db: SQLite.SQLiteDatabase) {
           taskId = outputBookId;
         }
       }
-    } catch { /* Keep invalid legacy rows under a disposable migration key. */ }
+    } catch { /* Isolate invalid rows under a disposable migration key. */ }
     if (!taskId) taskId = `legacy-${row.id}`;
     usedIds.add(taskId);
     await db.runAsync(
@@ -208,7 +207,7 @@ export async function loadDownloadTasks(): Promise<DownloadTask[]> {
   return tasks;
 }
 
-/** Compatibility reader for callers that still expect a single pending task. */
+/** Returns the newest saved download task, or null when no task exists. */
 export async function loadDownloadTask(): Promise<DownloadTask | null> {
   return (await loadDownloadTasks())[0] ?? null;
 }

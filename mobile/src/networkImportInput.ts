@@ -34,7 +34,7 @@ export function parseNetworkImportInput(raw: string): NetworkImportInput {
   if (raw.length > MAX_INPUT_LENGTH) return { kind: 'error', message: '输入内容过长，请控制在 8000 字以内' };
   const trimmed = raw.trim();
   if (!trimmed) return { kind: 'error', message: '请输入目录网址或书名' };
-  // Long legacy IDs no longer select a source; short numeric book names (e.g. 1984) remain searchable.
+  // Inputs containing only 9+ digits are retired source IDs; shorter numbers remain searchable titles.
   if (/^\d{9,}$/.test(trimmed)) {
     return { kind: 'error', message: '数字 ID 来源已下线，请使用书名搜索或粘贴目录网址' };
   }

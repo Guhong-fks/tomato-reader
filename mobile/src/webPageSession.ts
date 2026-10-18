@@ -82,7 +82,7 @@ export function readySnapshotScript(requestId: string, expectedUrl: string): str
   })();true;`;
 }
 
-/** Android's WebMessageListener reports the sender origin; older bridges report a full URL. */
+/** The native listener reports the sender origin; compatibility bridges can report a full URL. */
 export function decodeWebPageSnapshot(data: string, requestId: string, nativeUrl: string, expectedUrl: string): WebPageSnapshot | undefined {
   if (data.length > 8 * 1024 * 1024) throw new Error('网页内容过大');
   let parsed: unknown;

@@ -64,7 +64,7 @@ export function createTxtMarkerScanner(onChapter?: (chapter: TxtChapterSpan) => 
         }
         offset += 1;
         if (byte === 13) {
-          // The pre-existing scanners include CR (but not LF) in the limit.
+          // The byte limit includes CR and excludes LF.
           if (line.length === MAX_MARKER_BYTES) { candidate = false; line = []; }
           pendingCr = true;
         }
@@ -102,8 +102,8 @@ export function scanTxtMetadata(file: ReadableTxtFile, options: { collectTitles:
     const size = file.size;
     if (size <= 0) throw new Error('TXT 文件内容为空');
     handle.offset = 0;
-    // App historically accepts arbitrary leading whitespace; retain only the
-    // short header prefix while UTF-8 whitespace may straddle read boundaries.
+    // The export header accepts leading whitespace; retain only its short
+    // prefix because UTF-8 whitespace may straddle read boundaries.
     let header = '';
     let headerOffset = 0;
     const decoder = new DecodeUTF8((text) => {

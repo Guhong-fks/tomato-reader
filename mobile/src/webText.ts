@@ -1,7 +1,7 @@
 import { strFromU8 } from 'fflate';
 import { GBK_TABLE } from './gbkTable';
 
-// Hermes does not require support for legacy TextDecoder encodings.
+// Decode UTF-8 and GBK locally without relying on TextDecoder encoding support.
 export function decodeWebText(bytes: Uint8Array, contentType: string): string {
   const head = String.fromCharCode(...bytes.slice(0, 1024));
   const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType)?.[1]
