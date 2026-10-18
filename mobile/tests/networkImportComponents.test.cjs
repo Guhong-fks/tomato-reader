@@ -105,10 +105,9 @@ test('chapter range fields keep numeric-only input and disabled state', () => {
   assert.deepEqual(changed, [['start', '4'], ['end', '20']]);
 });
 
-test('source details preserve web preview and online-reading actions', () => {
+test('source details omit the preview and separate reader action but keep the source link', () => {
   const RemoteSourceDetails = loadComponent('RemoteSourceDetails.tsx');
   const opened = [];
-  let readingStarted = 0;
   const book = {
     id: 'web-book', title: '网页测试书', author: '作者', sourceId: 'web',
     sourceName: '测试网页', resourceUrl: 'https://example.org/book',
@@ -118,20 +117,14 @@ test('source details preserve web preview and online-reading actions', () => {
     chapterCount: 8,
     busy: false,
     verified: true,
-    preview: '试读正文片段',
     onOpenResource: (url) => opened.push(url),
-    onStartOnlineReading: () => { readingStarted += 1; },
   }));
   const rendered = nodes(tree);
-  assert.ok(rendered.some((node) => textContent(node) === '试读正文片段'));
+  assert.ok(!rendered.some((node) => textContent(node).includes('试读正文片段')));
+  assert.ok(!rendered.some((node) => textContent(node) === '进入在线阅读'));
   const buttons = rendered.filter((node) => node.type === 'Pressable');
   const resourceButton = buttons.find((button) => textContent(button).includes('打开原网页'));
-  const readingButton = buttons.find((button) => button.props.accessibilityLabel === '进入在线阅读模式');
   assert.ok(resourceButton);
-  assert.ok(readingButton);
-  assert.equal(readingButton.props.disabled, false);
   resourceButton.props.onPress();
-  readingButton.props.onPress();
   assert.deepEqual(opened, ['https://example.org/book']);
-  assert.equal(readingStarted, 1);
 });

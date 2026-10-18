@@ -90,7 +90,6 @@ export default function NetworkImportScreen({
   const {
     showWebBrowser,
     browserQuery,
-    webPreview,
     webVerified,
     openWebBrowser,
     closeWebBrowser,
@@ -247,9 +246,11 @@ export default function NetworkImportScreen({
     await openRemoteBook(entry.book);
   };
 
-  const startOnlineReading = async () => {
+  const startOnlineReading = async (requestedChapterIndex: number) => {
     const book = selectedRemote;
-    if (!book || book.sourceId !== 'web' || !remoteChapters.length || !webVerified || remoteBusy) return;
+    if (!book || book.sourceId !== 'web' || !remoteChapters.length || !webVerified || remoteBusy
+      || !Number.isInteger(requestedChapterIndex) || requestedChapterIndex < 0
+      || requestedChapterIndex >= remoteChapters.length) return;
     const controller = new AbortController();
     importController.current?.abort();
     importController.current = controller;
@@ -258,8 +259,7 @@ export default function NetworkImportScreen({
     try {
       const reader = createOnlineReaderSession(book, remoteChapters, controller.signal);
       const progress = await loadProgress(book.id);
-      const chapterIndex = Math.max(0, Math.min(reader.chapters.length - 1, progress.chapterIndex));
-      const initialChapter = await reader.loadChapter(chapterIndex);
+      const initialChapter = await reader.loadChapter(requestedChapterIndex);
       if (controller.signal.aborted) return;
       const readerBook: Book = {
         id: book.id, title: book.title, uri: book.resourceUrl ?? '', format: 'txt',
@@ -270,7 +270,11 @@ export default function NetworkImportScreen({
         reader,
         returnToImport: true,
         controller,
-        initialProgress: { chapterIndex, scrollY: progress.scrollY, textOffset: 0 },
+        initialProgress: {
+          chapterIndex: requestedChapterIndex,
+          scrollY: progress.chapterIndex === requestedChapterIndex ? progress.scrollY : 0,
+          textOffset: 0,
+        },
         initialChapter,
       });
     } catch (error) {
@@ -402,81 +406,98 @@ export default function NetworkImportScreen({
               />
             </>
           ) : (
-            <>
-              <RemoteSourceDetails
-                book={selectedRemote}
-                chapterCount={remoteChapters.length}
-                busy={remoteBusy}
-                verified={webVerified}
-                preview={webPreview}
-                onOpenResource={browseImportLink}
-                onStartOnlineReading={() => { void startOnlineReading(); }}
-              />
-              <ChapterRangeSelector
-                chapterCount={remoteChapters.length}
-                start={chapterRangeStart}
-                end={chapterRangeEnd}
-                valid={chapterRangeValid}
-                editable={!remoteBusy && !selectedDownloadTask && remoteChapters.length > 0}
-                onChangeStart={setChapterRangeStart}
-                onChangeEnd={setChapterRangeEnd}
-              />
-              <Pressable
-                style={({ pressed }) => [styles.downloadBookButton, pressed && styles.pressed,
-                  (selectedDownloadTask?.status === 'queued'
-                    || selectedDownloadTaskPausing
-                    || (!selectedDownloadTask && (remoteBusy || !chapterRangeValid || !webVerified || remoteChapters.length === 0)))
-                    && styles.downloadBookButtonDisabled]}
-                onPress={() => {
-                  if (selectedDownloadTask?.status === 'running') void onPauseDownloadTask(selectedDownloadTask);
-                  else if (selectedDownloadTaskPausing) return;
-                  else if (selectedDownloadTask) void onResumeDownloadTask(selectedDownloadTask, true);
-                  else void downloadRemoteBook();
-                }}
-                disabled={selectedDownloadTask?.status === 'queued' || selectedDownloadTaskPausing
-                  || (!selectedDownloadTask && (remoteChapters.length === 0 || !webVerified || remoteBusy || !chapterRangeValid))}
-              >
-                <Text style={styles.downloadBookButtonText}>
-                  {selectedDownloadTaskPausing
-                    ? '暂停中…'
-                    : selectedDownloadTask?.status === 'running'
-                      ? '暂停下载'
-                      : selectedDownloadTask?.status === 'queued'
-                        ? '正在排队…'
-                        : selectedDownloadTask
-                          ? '继续此下载任务'
-                          : remoteBusy
-                            ? '正在检查目录和正文…'
-                            : !webVerified ? '试读未通过，请选择其他来源'
-                              : !chapterRangeValid
-                                ? '请输入有效的章节范围'
-                                : parsedRangeStart === 1 && parsedRangeEnd === remoteChapters.length
-                                  ? `下载全部目录章节 · ${chapterRangeCount} 章`
-                                  : `下载第 ${parsedRangeStart}–${parsedRangeEnd} 章 · ${chapterRangeCount} 章`}
-                </Text>
-              </Pressable>
-              {selectedDownloadTask ? (
-                <Text style={styles.downloadProgress}>
-                  {downloadProgress[selectedDownloadTask.outputBookId]
-                    || (selectedDownloadTask.status === 'queued' ? '任务正在排队，空出下载位后会自动开始。' : '')}
-                </Text>
-              ) : null}
-              {networkError || remoteError ? <Text style={styles.error}>{remoteError || networkError}</Text> : null}
-              {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 12 }} /> : null}
-              <FlatList
-                style={styles.flexList}
-                data={remoteChapters}
-                keyExtractor={(chapter) => chapter.id}
-                contentContainerStyle={styles.remoteList}
-                showsVerticalScrollIndicator={false}
-                renderItem={({ item, index }) => (
-                  <View style={styles.remoteChapterRow}>
+            <FlatList
+              testID="network-import-book-list"
+              style={styles.flexList}
+              data={remoteChapters}
+              keyExtractor={(chapter) => chapter.id}
+              contentContainerStyle={styles.remoteList}
+              showsVerticalScrollIndicator={false}
+              ListHeaderComponent={(
+                <>
+                  <RemoteSourceDetails
+                    book={selectedRemote}
+                    chapterCount={remoteChapters.length}
+                    busy={remoteBusy}
+                    verified={webVerified}
+                    onOpenResource={browseImportLink}
+                  />
+                  <ChapterRangeSelector
+                    chapterCount={remoteChapters.length}
+                    start={chapterRangeStart}
+                    end={chapterRangeEnd}
+                    valid={chapterRangeValid}
+                    editable={!remoteBusy && !selectedDownloadTask && remoteChapters.length > 0}
+                    onChangeStart={setChapterRangeStart}
+                    onChangeEnd={setChapterRangeEnd}
+                  />
+                  <Pressable
+                    style={({ pressed }) => [styles.downloadBookButton, pressed && styles.pressed,
+                      (selectedDownloadTask?.status === 'queued'
+                        || selectedDownloadTaskPausing
+                        || (!selectedDownloadTask && (remoteBusy || !chapterRangeValid || !webVerified || remoteChapters.length === 0)))
+                        && styles.downloadBookButtonDisabled]}
+                    onPress={() => {
+                      if (selectedDownloadTask?.status === 'running') void onPauseDownloadTask(selectedDownloadTask);
+                      else if (selectedDownloadTaskPausing) return;
+                      else if (selectedDownloadTask) void onResumeDownloadTask(selectedDownloadTask, true);
+                      else void downloadRemoteBook();
+                    }}
+                    disabled={selectedDownloadTask?.status === 'queued' || selectedDownloadTaskPausing
+                      || (!selectedDownloadTask && (remoteChapters.length === 0 || !webVerified || remoteBusy || !chapterRangeValid))}
+                  >
+                    <Text style={styles.downloadBookButtonText}>
+                      {selectedDownloadTaskPausing
+                        ? '暂停中…'
+                        : selectedDownloadTask?.status === 'running'
+                          ? '暂停下载'
+                          : selectedDownloadTask?.status === 'queued'
+                            ? '正在排队…'
+                            : selectedDownloadTask
+                              ? '继续此下载任务'
+                              : remoteBusy
+                                ? '正在检查目录和正文…'
+                                : !webVerified ? '内容检查未通过，请选择其他来源'
+                                  : !chapterRangeValid
+                                    ? '请输入有效的章节范围'
+                                    : parsedRangeStart === 1 && parsedRangeEnd === remoteChapters.length
+                                      ? `下载全部目录章节 · ${chapterRangeCount} 章`
+                                      : `下载第 ${parsedRangeStart}–${parsedRangeEnd} 章 · ${chapterRangeCount} 章`}
+                    </Text>
+                  </Pressable>
+                  {selectedDownloadTask ? (
+                    <Text style={styles.downloadProgress}>
+                      {downloadProgress[selectedDownloadTask.outputBookId]
+                        || (selectedDownloadTask.status === 'queued' ? '任务正在排队，空出下载位后会自动开始。' : '')}
+                    </Text>
+                  ) : null}
+                  {networkError || remoteError ? <Text style={styles.error}>{remoteError || networkError}</Text> : null}
+                  {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 12 }} /> : null}
+                </>
+              )}
+              renderItem={({ item, index }) => {
+                const chapterRow = (
+                  <>
                     <View style={styles.remoteChapterNumber}><Text style={styles.remoteChapterNumberText}>{String(index + 1).padStart(2, '0')}</Text></View>
                     <Text style={styles.remoteChapterTitle} numberOfLines={2}>{item.title}</Text>
-                  </View>
-                )}
-              />
-            </>
+                    {selectedRemote.sourceId === 'web' ? <Text style={styles.remoteRowArrow}>›</Text> : null}
+                  </>
+                );
+                return selectedRemote.sourceId === 'web' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`在线阅读 ${item.title}`}
+                    disabled={remoteBusy || !webVerified}
+                    style={({ pressed }) => [styles.remoteChapterRow,
+                      (remoteBusy || !webVerified) && styles.downloadBookButtonDisabled,
+                      pressed && styles.pressed]}
+                    onPress={() => { void startOnlineReading(index); }}
+                  >
+                    {chapterRow}
+                  </Pressable>
+                ) : <View style={styles.remoteChapterRow}>{chapterRow}</View>;
+              }}
+            />
           )}
         </View>
       </Modal>

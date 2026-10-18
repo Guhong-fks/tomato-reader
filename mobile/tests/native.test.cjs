@@ -89,7 +89,7 @@ test('standalone search → GBK catalog → download → append uses only public
     return { ok: true, url, headers: { get: () => 'text/html' }, arrayBuffer: async () => bytes.buffer };
   } });
   const api = load('tomatoApi');
-  assert.deepEqual(Array.from(await api.getDownloadSources(), (source) => source.id), ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt']);
+  assert.deepEqual(Array.from(await api.getDownloadSources(), (source) => source.id), ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt', 'shucheng51']);
   assert.equal(fetched.length, 0);
   const books = await api.searchBooks('正红旗下', 'tianyabooks');
   assert.equal(books[0].author, '老舍');

@@ -47,6 +47,7 @@ const tianyaIndex = fixture('tianya-index.html');
 const aaatxtSearch = fixture('aaatxt/search.html');
 const fsshuSearch = fixture('fsshu/search.html');
 const biquge345Search = fixture('biquge345/search.html');
+const shucheng51Search = fixture('shucheng51/search.html');
 const biqugeChapterPage1 = '<h1>第一回 宴桃园豪杰三结义 斩黄巾英雄首立功-《三国演义》</h1><article>第一页的完整正文。</article>';
 
 function sourceApi(nativeRequestText, overrides = {}, globals = {}) {
@@ -68,6 +69,7 @@ test('dispatches native search sources and parses their real fixtures', async ()
     if (url.includes('biquge5.com/search.php')) return biqugeSearch;
     if (url.includes('ixdzs8.com/bsearch')) return '<li class="burl"><div class="bname"><a href="/read/12/">三国演义</a></div><span class="bauthor">罗贯中</span></li>';
     if (url.includes('aaatxt.com/search.php')) return aaatxtSearch;
+    if (url.startsWith('https://www.51shucheng.net/search?q=')) return shucheng51Search;
     if (url === 'https://www.tianyabooks.com/cn/') return tianyaIndex;
     if (url === 'https://www.tianyabooks.com/cn/2.html') return '<meta charset="gb2312"><div class="mulu-list"><a href="/cn/second/">作者：次页书</a></div>';
     throw Error(`unexpected request: ${url}`);
@@ -79,6 +81,7 @@ test('dispatches native search sources and parses their real fixtures', async ()
   assert.ok(requests.includes('https://www.tianyabooks.com/cn/'));
   assert.ok(results.every((book) => book.sourceId !== 'tomato'));
   assert.ok(results.some((book) => book.id === 'biquge5~MTI0XzEyNDA0MA' && book.sourceId === 'biquge5'));
+  assert.ok(results.some((book) => book.sourceId === 'shucheng51' && book.title === '泰坦无人声'));
   assert.equal(warnings.at(-1), '');
 });
 
@@ -275,16 +278,22 @@ test('active-source search routes independently and excludes the retired Tomato 
     './ixdzs8Source': { ixdzs8Search: async (_keyword, signal) => { signals.push(signal); return result('ixdzs8'); } },
     './fsshuSource': { fsshuSearch: async (_keyword, signal) => { signals.push(signal); return result('fsshu'); } },
     './biquge345Source': { biquge345Search: async (_keyword, signal) => { signals.push(signal); return result('biquge345'); } },
+    './shucheng51Source': {
+      shucheng51Search: async (_keyword, signal) => { signals.push(signal); return result('shucheng51'); },
+      shucheng51Catalog: async () => { throw Error('not used'); },
+      shucheng51Chapter: async () => { throw Error('not used'); },
+      shucheng51BookIdFromUrl: () => undefined,
+    },
   });
   const received = [];
   const outer = new AbortController().signal;
   const books = await api.nativeSearchBooks('测试书', 'all', undefined, outer,
     (items, statuses) => received.push({ items: items.map((item) => item.sourceId), statuses: statuses.map((item) => item.state) }));
-  assert.deepEqual([...books].map((item) => item.sourceId), ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt']);
-  assert.equal(received.length, 6);
+  assert.deepEqual([...books].map((item) => item.sourceId), ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt', 'shucheng51']);
+  assert.equal(received.length, 7);
   assert.ok(received.some(({ statuses }) => statuses.includes('searching') && statuses.includes('success')));
   const sourceSignals = [...new Set(signals)];
-  assert.equal(sourceSignals.length, 6, 'each source should receive its own signal');
+  assert.equal(sourceSignals.length, 7, 'each source should receive its own signal');
   assert.ok(sourceSignals.every((signal) => signal !== outer));
   assert.ok(!api.nativeSourceList.some(({ id }) => id === 'tomato'));
 });

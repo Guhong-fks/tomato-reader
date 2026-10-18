@@ -4,7 +4,8 @@ import { afterEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import NetworkImportScreen from '../../src/NetworkImportScreen';
-import { searchBooks } from '../../src/tomatoApi';
+import { loadProgress } from '../../src/libraryRepository';
+import { getBookCatalog, getReaderChapter, searchBooks } from '../../src/tomatoApi';
 import type { RemoteBook } from '../../src/tomatoApi';
 
 jest.mock('../../src/libraryRepository', () => ({ loadProgress: jest.fn() }));
@@ -67,4 +68,59 @@ test('search form and source results share one scrollable list without a source 
   expect(searchBooks).toHaveBeenCalledTimes(1);
   expect(jest.mocked(searchBooks).mock.calls[0]?.[1]).toBeUndefined();
   expect(within(list).getByText('测试书')).toBeTruthy();
+});
+
+test('a web chapter opens online reading at that chapter from the unified book list', async () => {
+  const book: RemoteBook = {
+    id: 'web~dGVzdA',
+    title: '网页测试书',
+    author: '网页作者',
+    description: '',
+    coverUrl: '',
+    sourceId: 'web',
+    sourceName: '测试网页源',
+    resourceUrl: 'https://example.org/book',
+  };
+  const chapters = [
+    { id: 'web-chapter-1', title: '第一章' },
+    { id: 'web-chapter-2', title: '第二章' },
+  ];
+  jest.mocked(searchBooks).mockImplementation(async (_keyword, _source, _warning, _signal, onUpdate) => {
+    onUpdate?.([book], [{ id: 'web', name: '测试网页源', state: 'success', count: 1 }]);
+    return [book];
+  });
+  jest.mocked(getBookCatalog).mockResolvedValue({
+    title: book.title,
+    author: book.author,
+    sourceId: 'web',
+    sourceName: book.sourceName,
+    chapters,
+  });
+  jest.mocked(getReaderChapter).mockImplementation(async (_bookId, _chapterId, fallbackTitle) => ({
+    title: fallbackTitle,
+    text: `${fallbackTitle} 正文内容`,
+  }));
+  jest.mocked(loadProgress).mockResolvedValue({ chapterIndex: 0, scrollY: 480, textOffset: 0 });
+  const openedRequests: Parameters<ScreenProps['onOpenOnlineReader']>[0][] = [];
+  const onOpenOnlineReader: ScreenProps['onOpenOnlineReader'] = (request) => { openedRequests.push(request); };
+
+  await render(<NetworkImportScreen {...screenProps({ onOpenOnlineReader })} />);
+  const searchList = screen.getByTestId('network-import-results-list');
+  await fireEvent.changeText(within(searchList).getByLabelText('书名作者或目录链接'), '网页测试书');
+  await fireEvent.press(within(searchList).getByText('搜索'));
+  await waitFor(() => expect(within(searchList).getByText('测试网页源　›')).toBeTruthy());
+  await fireEvent.press(screen.getByLabelText('测试网页源 未试读 · 点击检查'));
+
+  await waitFor(() => expect(screen.getByText('2 个章节')).toBeTruthy());
+  expect(screen.queryByText('进入在线阅读')).toBeNull();
+  expect(screen.queryAllByText(/试读第 1 章/)).toHaveLength(0);
+  const bookList = screen.getByTestId('network-import-book-list');
+  expect(within(bookList).getByText('网页作者')).toBeTruthy();
+  expect(within(bookList).getByText('下载全部目录章节 · 2 章')).toBeTruthy();
+  await fireEvent.press(within(bookList).getByRole('button', { name: '在线阅读 第二章' }));
+
+  await waitFor(() => expect(openedRequests).toHaveLength(1));
+  const request = openedRequests[0];
+  expect(request?.initialProgress).toEqual({ chapterIndex: 1, scrollY: 0, textOffset: 0 });
+  expect(request?.initialChapter).toEqual({ title: '第二章', text: '第二章 正文内容' });
 });

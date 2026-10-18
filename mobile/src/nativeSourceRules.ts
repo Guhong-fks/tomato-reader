@@ -47,6 +47,18 @@ export const nativeSiteRules = {
     urlPolicy: { rejectQuery: false, rejectHash: false, rejectProtocolRelative: true,
       rejectWhitespace: true, rejectBackslashOrControl: true },
   },
+  shucheng51: {
+    id: 'shucheng51', name: '无忧书城（51书城）', origin: 'https://www.51shucheng.net',
+    hosts: ['51shucheng.net', 'www.51shucheng.net'],
+    bookIdPattern: /^[a-z]{1,20}_[a-z0-9-]{1,40}$/,
+    bookPathPattern: /^\/([a-z]{1,20})\/([a-z0-9-]{1,40})$/,
+    bookPath: (raw: string) => {
+      const split = raw.indexOf('_');
+      return `/${raw.slice(0, split)}/${raw.slice(split + 1)}`;
+    },
+    invalidBookIdMessage: '无忧书城书籍 ID 无效',
+    urlPolicy: { rejectProtocolRelative: true, rejectWhitespace: true, rejectBackslashOrControl: true },
+  },
 } satisfies Record<string, NativeSiteRule>;
 
 export type NativeSiteId = keyof typeof nativeSiteRules;
