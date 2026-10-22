@@ -13,6 +13,8 @@ import { ixdzs8Search, ixdzs8Catalog, ixdzs8Chapter } from './ixdzs8Source';
 import { fsshuSearch, fsshuCatalog, fsshuChapter } from './fsshuSource';
 import { biquge345Search, biquge345Catalog, biquge345Chapter } from './biquge345Source';
 import { shucheng51Search, shucheng51Catalog, shucheng51Chapter, shucheng51BookIdFromUrl } from './shucheng51Source';
+import { diyizhanSearch, diyizhanCatalog, diyizhanChapter } from './diyizhanSource';
+import { washaiSearch, washaiCatalog, washaiChapter } from './washaiSource';
 import type { SourceSearchStatus } from './tomatoApi';
 export type { SourceSearchStatus } from './tomatoApi';
 
@@ -148,6 +150,8 @@ const sourceRules: NativeSourceRule[] = [
   { ...nativeSiteRules.aaatxt, search: aaatxtSearch, catalog: aaatxtCatalog, chapter: aaatxtChapter },
   { ...nativeSiteRules.shucheng51, resolveBookId: shucheng51BookIdFromUrl,
     search: shucheng51Search, catalog: shucheng51Catalog, chapter: shucheng51Chapter },
+  { ...nativeSiteRules.diyizhan, search: diyizhanSearch, catalog: diyizhanCatalog, chapter: diyizhanChapter },
+  { ...nativeSiteRules.washai, search: washaiSearch, catalog: washaiCatalog, chapter: washaiChapter },
 ];
 const sourceEngine = createNativeSourceEngine(sourceRules);
 export const nativeSourceList: RemoteSource[] = sourceEngine.sourceList;
@@ -242,6 +246,7 @@ export async function nativeReaderChapter(bookId: string, chapterId: string, tit
   const item = catalog.chapters.find((entry) => entry.id === chapterId);
   if (!item) throw new Error('请求的章节不属于此小说，已停止下载');
   if (item.accessible === false) throw new Error('此章节需要登录或购买，请调整下载范围');
-  const sourceTitle = book.site === 'fsshu' || book.site === 'biquge345' || book.site === 'shucheng51' ? item.title : title;
+  const sourceTitle = book.site === 'fsshu' || book.site === 'biquge345' || book.site === 'shucheng51'
+    || book.site === 'diyizhan' || book.site === 'washai' ? item.title : title;
   return sourceEngine.chapter(book.site, book.raw, chapter.raw, sourceTitle, signal);
 }

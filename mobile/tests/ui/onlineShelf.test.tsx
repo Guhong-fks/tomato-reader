@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import ReaderScreen from '../../src/ReaderScreen';
 import { defaultReaderPreferences, persistProgress, persistReaderPreferences } from '../../src/libraryRepository';
@@ -249,6 +249,81 @@ describe('ReaderScreen shelf actions', () => {
     expect(persistReaderPreferences).toHaveBeenCalledWith({ ...defaultReaderPreferences, darkMode: true });
     await fireEvent.press(screen.getByText('完成'));
     expect(screen.queryByText('按你的习惯调整阅读体验')).toBeNull();
+  });
+
+  test('continuous scrolling appends the next chapter at the end of the current one', async () => {
+    const loadChapter = jest.fn(async (index: number) => ({ title: `第${index + 1}章`, text: `第${index + 1}章正文` }));
+    const props = readerProps({
+      reader: { title: onlineBook.title, chapters: [{ title: '第一章' }, { title: '第二章' }, { title: '第三章' }], loadChapter },
+      initialProgress: { chapterIndex: 0, scrollY: 0, textOffset: 0 },
+      initialChapter: { title: '第一章', text: '第一章正文' },
+    });
+
+    await render(<ReaderScreen {...props} />);
+    const body = screen.getByLabelText('阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页');
+    await fireEvent(body, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 800 } } });
+    await fireEvent(body, 'contentSizeChange', 360, 3000);
+    await fireEvent(screen.getByText('第一章正文'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 24 } } });
+    await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+    await act(async () => { await body.props.onEndReached?.(); });
+
+    expect(loadChapter).toHaveBeenCalledWith(1);
+    expect(await screen.findByText('第2章正文')).toBeTruthy();
+  });
+
+  test('progress after scrolling into an appended chapter stays relative to that chapter', async () => {
+    const loadChapter = jest.fn(async (index: number) => ({ title: `第${index + 1}章`, text: `第${index + 1}章正文` }));
+    const props = readerProps({
+      reader: { title: onlineBook.title, chapters: [{ title: '第一章' }, { title: '第二章' }], loadChapter },
+      initialProgress: { chapterIndex: 0, scrollY: 0, textOffset: 0 },
+      initialChapter: { title: '第一章', text: '第一章正文' },
+    });
+
+    await render(<ReaderScreen {...props} />);
+    let body = screen.getByLabelText('阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页');
+    await fireEvent(body, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 800 } } });
+    await fireEvent(body, 'contentSizeChange', 360, 3000);
+    await fireEvent(screen.getByText('第一章正文'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 24 } } });
+    await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+    await act(async () => { await body.props.onEndReached?.(); });
+
+    body = screen.getByLabelText('阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页');
+    await fireEvent(body, 'contentSizeChange', 360, 5000);
+    const secondChapterBody = body.props.data.find((item: { chapterIndex?: number; kind?: string }) => item.chapterIndex === 1 && item.kind === 'body');
+    expect(secondChapterBody).toBeTruthy();
+    jest.mocked(persistProgress).mockClear();
+    await act(async () => { body.props.onViewableItemsChanged({ viewableItems: [{ isViewable: true, index: 2, item: secondChapterBody }] }); });
+    await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 3245 } } });
+    await act(async () => { await jest.advanceTimersByTimeAsync(500); });
+
+    expect(persistProgress).toHaveBeenLastCalledWith(onlineBook.id, { chapterIndex: 1, scrollY: 245, textOffset: 0 });
+  });
+
+  test('dragging to the top loads and prepends the previous chapter', async () => {
+    const loadChapter = jest.fn(async (index: number) => ({ title: `第${index + 1}章`, text: `第${index + 1}章正文` }));
+    const props = readerProps({
+      reader: { title: onlineBook.title, chapters: [{ title: '第一章' }, { title: '第二章' }, { title: '第三章' }], loadChapter },
+      initialProgress: { chapterIndex: 1, scrollY: 640, textOffset: 0 },
+      initialChapter: { title: '第二章', text: '当前章节正文' },
+    });
+
+    await render(<ReaderScreen {...props} />);
+    const body = screen.getByLabelText('阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页');
+    await fireEvent(body, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 800 } } });
+    await fireEvent(body, 'contentSizeChange', 360, 3000);
+    await fireEvent(screen.getByText('当前章节正文'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 24 } } });
+    await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 640 } } });
+    await fireEvent(body, 'scrollBeginDrag');
+    await fireEvent.scroll(body, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+
+    await waitFor(() => expect(loadChapter).toHaveBeenCalledWith(0));
+    expect(await screen.findByText('第1章正文')).toBeTruthy();
+    const updatedBody = screen.getByLabelText('阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页');
+    await fireEvent(updatedBody, 'contentSizeChange', 360, 4000);
+    jest.mocked(persistProgress).mockClear();
+    await fireEvent.scroll(updatedBody, { nativeEvent: { contentOffset: { x: 0, y: 1000 } } });
+    await act(async () => { await jest.advanceTimersByTimeAsync(500); });
+    expect(persistProgress).toHaveBeenLastCalledWith(onlineBook.id, { chapterIndex: 1, scrollY: 0, textOffset: 0 });
   });
 
   test('directory selection loads the chosen chapter and closes the directory', async () => {

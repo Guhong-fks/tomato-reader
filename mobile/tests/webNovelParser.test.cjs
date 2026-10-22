@@ -274,6 +274,29 @@ test('catalog follows the numeric index route and collects every page from its s
   assert.ok(!catalog.pageUrls.includes('https://www.diyizhan.org/index/2850/15/'));
 });
 
+test('DiyiZhan catalog selects its chapter-list node, ignores an updated-chapter link, and skips disabled pagination', () => {
+  const html = `<title>神秘复苏最新章节目录_第一站</title>
+    <section class="alice-index-card"><h1>神秘复苏</h1></section>
+    <section class="alice-index-card alice-index-list-card">
+      <div class="alice-index-head"><a href="/book/2850/999999.html">第1612章 最新章节</a></div>
+      <div class="alice-index-title"><h2>章节目录</h2><div class="alice-index-pager">
+        <a href="javascript:void(0);">没有了</a>
+        <select id="indexselect"><option value="/index/2850/" selected>1 - 50章</option>
+          <option value="/index/2850/2/">51 - 100章</option></select>
+        <a href="/index/2850/2/">下一页</a>
+      </div></div>
+      <div class="alice-index-list"><a href="/book/2850/326896.html">第1章 论坛里的鬼故事。</a>
+        <a href="/book/2850/326897.html">第2章 临时讲课</a></div>
+    </section>
+    <div class="alice-age-gate show" role="dialog" aria-modal="true"><h2>年龄验证</h2>进入 Enter</div>`;
+
+  const catalog = parser.parseWebCatalog(html, 'https://www.diyizhan.org/index/2850/');
+  assert.equal(catalog.title, '神秘复苏');
+  assert.equal(catalog.chapters.length, 2);
+  assert.deepEqual(Array.from(catalog.chapters, (chapter) => chapter.title), ['第1章 论坛里的鬼故事。', '第2章 临时讲课']);
+  assert.deepEqual(Array.from(catalog.pageUrls), ['https://www.diyizhan.org/index/2850/2/']);
+});
+
 test('catalog rejects search pages and pages without a multi-chapter catalog', () => {
   assert.throws(() => parser.parseWebCatalog(fixture('biquge-search.html'), 'https://www.biquge5.com/search.php?q=x'), /目录/);
   assert.throws(() => parser.parseWebCatalog('<h1>书</h1><div id="list"><a href="1.html">第一章</a></div>', 'https://example.org/book/'), /目录/);

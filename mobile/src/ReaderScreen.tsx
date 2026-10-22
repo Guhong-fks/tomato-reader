@@ -41,6 +41,11 @@ type ReaderScreenProps = {
   onPreferencesChange(preferences: ReaderPreferences): void;
 };
 
+type ContinuousChapter = { index: number; chapter: BookReaderChapter };
+type ContinuousItem =
+  | { kind: 'heading'; key: string; chapterIndex: number; title: string }
+  | { kind: 'body'; key: string; chapterIndex: number; block: ReaderBlock };
+
 export default function ReaderScreen({
   book,
   reader,
@@ -75,9 +80,27 @@ export default function ReaderScreen({
   const shelfSaveInFlight = useRef(false);
   const [streamBlocks, setStreamBlocks] = useState<ReaderBlock[]>(() => reader.loadNextTextWindow
     ? createReaderBlocks(initialChapter.text, initialChapter.textOffset ?? initialChapter.startTextOffset ?? initialProgress.textOffset ?? 0, initialChapter.crlfOffsets) : []);
+  const [continuousChapters, setContinuousChapters] = useState<ContinuousChapter[]>([
+    { index: initialProgress.chapterIndex, chapter: initialChapter },
+  ]);
+  const continuousChaptersRef = useRef(continuousChapters);
+  const chapterStartY = useRef(new Map<number, number>([[initialProgress.chapterIndex, 0]]));
+  const continuousLayoutActive = useRef(initialPreferences.pageTurnMode === 'scroll' && !reader.loadNextTextWindow);
+  const continuousGeneration = useRef(0);
+  const adjacentLoads = useRef(new Map<number, number>());
+  const pendingContinuousLayout = useRef<{
+    direction: 'previous' | 'next';
+    chapterIndex: number;
+    previousContentHeight: number;
+    previousScrollY: number;
+    generation: number;
+  } | null>(null);
+  const userDragging = useRef(false);
+  const [continuousListVersion, setContinuousListVersion] = useState(0);
+  const [loadingNextContinuousChapter, setLoadingNextContinuousChapter] = useState(false);
   const [streamDone, setStreamDone] = useState(initialChapter.textDone ?? true);
   const [streamLoading, setStreamLoading] = useState(false);
-  const scroll = useRef<FlatList<ReaderBlock>>(null);
+  const scroll = useRef<FlatList<ReaderBlock | ContinuousItem>>(null);
   const pageTransitionX = useRef(new Animated.Value(0)).current;
   const pageTurnBusy = useRef(false);
   const closingRef = useRef(false);
@@ -102,21 +125,32 @@ export default function ReaderScreen({
   const benchmarkVisibleChapter = useRef(-1);
   const benchmarkLayoutChapter = useRef(-1);
   const benchmarkScroll = useRef({ at: Date.now(), offset: initialChapter.startTextOffset ?? initialProgress.textOffset ?? 0, chapterIndex });
-  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<ReaderBlock>['onViewableItemsChanged']>>(({ viewableItems }) => {
-    if (restorePending.current || closingRef.current) return;
+  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<ReaderBlock | ContinuousItem>['onViewableItemsChanged']>>(({ viewableItems }) => {
+    if (restorePending.current || pendingContinuousLayout.current || closingRef.current) return;
     const firstVisible = viewableItems.filter((item) => item.isViewable && item.index !== null)
       .sort((left, right) => (left.index ?? 0) - (right.index ?? 0))[0];
     if (firstVisible) {
-      visibleTextOffset.current = firstVisible.item.textOffset;
-      saveVisibleProgress.current();
-      const visibleChapterIndex = benchmarkChapterIndex.current;
+      const item = firstVisible.item as ReaderBlock | ContinuousItem;
+      const visibleChapterIndex = 'kind' in item ? item.chapterIndex : activeChapterIndex.current;
+      if (continuousLayoutActive.current && visibleChapterIndex !== activeChapterIndex.current) {
+        activeChapterIndex.current = visibleChapterIndex;
+        setChapterIndex(visibleChapterIndex);
+        const visibleChapter = continuousChaptersRef.current.find((entry) => entry.index === visibleChapterIndex);
+        if (visibleChapter) setCurrentChapter(visibleChapter.chapter);
+        visibleTextOffset.current = 0;
+        saveVisibleProgress.current();
+      }
+      const visibleBlock = 'kind' in item ? item.kind === 'body' ? item.block : undefined : item;
+      if (!visibleBlock) return;
+      visibleTextOffset.current = visibleBlock.textOffset;
+      if (reader.loadNextTextWindow) saveVisibleProgress.current();
       if (benchmarkVisibleChapter.current !== visibleChapterIndex) {
         benchmarkVisibleChapter.current = visibleChapterIndex;
         readerBenchmark('first-visible', {
           bookId: book.id,
           chapterIndex: visibleChapterIndex,
-          textOffset: firstVisible.item.textOffset,
-          firstBlockChars: firstVisible.item.text.length,
+          textOffset: visibleBlock.textOffset,
+          firstBlockChars: visibleBlock.text.length,
         });
       }
     }
@@ -127,16 +161,24 @@ export default function ReaderScreen({
   const isStreaming = Boolean(reader.loadNextTextWindow);
   const readerBlocks = useMemo(() => isStreaming ? streamBlocks : createReaderBlocks(currentChapter.text),
     [currentChapter.text, isStreaming, streamBlocks]);
+  const continuousItems = useMemo<ContinuousItem[]>(() => continuousChapters.flatMap(({ index, chapter }) => [
+    { kind: 'heading' as const, key: `${index}:heading`, chapterIndex: index, title: chapter.title },
+    ...createReaderBlocks(chapter.text).map((block, blockIndex) => ({
+      kind: 'body' as const,
+      key: `${index}:body:${blockIndex}`,
+      chapterIndex: index,
+      block,
+    })),
+  ]), [continuousChapters]);
 
   const currentProgress = useCallback((): Progress => restorePending.current ? { ...progressBeforeRestore.current } : ({
     chapterIndex: activeChapterIndex.current,
-    scrollY: isStreaming ? 0 : pageMetrics.current.scrollY,
+    scrollY: isStreaming ? 0 : Math.max(0, pageMetrics.current.scrollY
+      - (continuousLayoutActive.current ? chapterStartY.current.get(activeChapterIndex.current) ?? 0 : 0)),
     textOffset: isStreaming ? visibleTextOffset.current : 0,
   }), [isStreaming]);
   const { progressSaveStatus, scheduleProgressSave, flushProgress, markProgressSaveError } = useReaderProgress({ bookId: book.id, onError });
-  saveVisibleProgress.current = () => {
-    if (isStreaming) scheduleProgressSave(currentProgress());
-  };
+  saveVisibleProgress.current = () => scheduleProgressSave(currentProgress());
 
   useEffect(() => {
     const updateClock = () => setReaderClock(formatReaderClock(new Date()));
@@ -147,6 +189,10 @@ export default function ReaderScreen({
   const goChapter = useCallback(async (index: number, openAtEnd = false): Promise<boolean> => {
     if (index < 0 || index >= reader.chapters.length || chapterBusy || closingRef.current) return false;
     const operationGeneration = readerGeneration.current;
+    continuousGeneration.current += 1;
+    adjacentLoads.current.clear();
+    pendingContinuousLayout.current = null;
+    setLoadingNextContinuousChapter(false);
     pageTurnReady.current = false;
     setChapterBusy(true);
     try {
@@ -160,6 +206,12 @@ export default function ReaderScreen({
       if (closingRef.current || operationGeneration !== readerGeneration.current) return false;
       pageMetrics.current.contentHeight = 0;
       pageMetrics.current.scrollY = 0;
+      const chapterSection = { index, chapter: next };
+      continuousChaptersRef.current = [chapterSection];
+      setContinuousChapters([chapterSection]);
+      chapterStartY.current = new Map([[index, 0]]);
+      setContinuousListVersion((version) => version + 1);
+      continuousLayoutActive.current = pageTurnMode === 'scroll' && !isStreaming;
       readerGeneration.current += 1;
       activeChapterIndex.current = index;
       streamLoadingRef.current = false;
@@ -189,7 +241,7 @@ export default function ReaderScreen({
     } finally {
       if (!closingRef.current) setChapterBusy(false);
     }
-  }, [chapterBusy, currentProgress, flushProgress, onError, reader, scheduleProgressSave]);
+  }, [chapterBusy, currentProgress, flushProgress, isStreaming, onError, pageTurnMode, reader, scheduleProgressSave]);
 
   const loadNextTextWindow = useCallback(async (): Promise<boolean> => {
     if (closingRef.current || !reader.loadNextTextWindow || streamDoneRef.current || streamLoadingRef.current) return false;
@@ -232,6 +284,43 @@ export default function ReaderScreen({
       }
     }
   }, [book.id, chapterIndex, onError, reader]);
+
+  const loadAdjacentChapter = useCallback(async (direction: 'previous' | 'next') => {
+    if (!continuousLayoutActive.current || closingRef.current || chapterBusy || pageMetrics.current.contentHeight <= 0) return;
+    const current = continuousChaptersRef.current;
+    const targetIndex = direction === 'next'
+      ? Math.max(...current.map((chapter) => chapter.index)) + 1
+      : Math.min(...current.map((chapter) => chapter.index)) - 1;
+    if (targetIndex < 0 || targetIndex >= reader.chapters.length || adjacentLoads.current.has(targetIndex)) return;
+
+    const generation = continuousGeneration.current;
+    const previousContentHeight = pageMetrics.current.contentHeight;
+    const previousScrollY = pageMetrics.current.scrollY;
+    adjacentLoads.current.set(targetIndex, generation);
+    if (direction === 'next') setLoadingNextContinuousChapter(true);
+    try {
+      const chapter = await reader.loadChapter(targetIndex);
+      if (closingRef.current || generation !== continuousGeneration.current || !continuousLayoutActive.current) return;
+      if (continuousChaptersRef.current.some((entry) => entry.index === targetIndex)) return;
+      pendingContinuousLayout.current = {
+        direction,
+        chapterIndex: targetIndex,
+        previousContentHeight,
+        previousScrollY,
+        generation,
+      };
+      if (direction === 'next') chapterStartY.current.set(targetIndex, previousContentHeight);
+      const next = [...continuousChaptersRef.current, { index: targetIndex, chapter }]
+        .sort((left, right) => left.index - right.index);
+      continuousChaptersRef.current = next;
+      setContinuousChapters(next);
+    } catch (e) {
+      if (!closingRef.current && generation === continuousGeneration.current) onError(message(e));
+    } finally {
+      if (adjacentLoads.current.get(targetIndex) === generation) adjacentLoads.current.delete(targetIndex);
+      if (direction === 'next' && generation === continuousGeneration.current) setLoadingNextContinuousChapter(false);
+    }
+  }, [chapterBusy, onError, reader]);
 
   const restorePositionIfReady = useCallback((contentHeight = pageMetrics.current.contentHeight) => {
     if (closingRef.current || !restorePending.current) return;
@@ -291,7 +380,12 @@ export default function ReaderScreen({
       benchmarkScroll.current = { at: now, offset: currentOffset, chapterIndex };
     }
     scheduleProgressSave(currentProgress());
-  }, [book.id, chapterIndex, currentProgress, isStreaming, scheduleProgressSave]);
+    if (continuousLayoutActive.current && userDragging.current && y <= 24
+      && Math.min(...continuousChaptersRef.current.map((chapter) => chapter.index)) > 0) {
+      userDragging.current = false;
+      void loadAdjacentChapter('previous');
+    }
+  }, [book.id, chapterIndex, currentProgress, isStreaming, loadAdjacentChapter, scheduleProgressSave]);
 
   const addToShelf = async () => {
     if (!onAddToShelf || isOnShelf || shelfSaveInFlight.current || closingRef.current) return;
@@ -409,6 +503,33 @@ export default function ReaderScreen({
 
   const getViewportWidth = useCallback(() => pageMetrics.current.viewportWidth, []);
   const toggleChrome = useCallback(() => setShowChrome((visible) => !visible), []);
+  const handleReaderPreferencesChange = useCallback((patch: Partial<ReaderPreferences>) => {
+    const nextMode = patch.pageTurnMode ?? pageTurnMode;
+    if (nextMode !== pageTurnMode) {
+      const activeIndex = activeChapterIndex.current;
+      const scrollY = currentProgress().scrollY;
+      const activeChapter = continuousChaptersRef.current.find((entry) => entry.index === activeIndex)
+        ?? { index: activeIndex, chapter: currentChapter };
+      continuousGeneration.current += 1;
+      adjacentLoads.current.clear();
+      pendingContinuousLayout.current = null;
+      continuousChaptersRef.current = [activeChapter];
+      setContinuousChapters([activeChapter]);
+      chapterStartY.current = new Map([[activeIndex, 0]]);
+      continuousLayoutActive.current = nextMode === 'scroll' && !isStreaming;
+      setContinuousListVersion((version) => version + 1);
+      setLoadingNextContinuousChapter(false);
+      userDragging.current = false;
+      pageMetrics.current.contentHeight = 0;
+      pageMetrics.current.scrollY = scrollY;
+      restoreTargetY.current = scrollY;
+      restorePending.current = true;
+      lastBlockLaidOut.current = false;
+      progressBeforeRestore.current = { chapterIndex: activeIndex, scrollY, textOffset: visibleTextOffset.current };
+      pageTurnReady.current = false;
+    }
+    changeReaderPreferences(patch);
+  }, [changeReaderPreferences, currentChapter, currentProgress, isStreaming, pageTurnMode]);
   const gestureHandlers = useReaderGestures({
     allowSwipe: pageTurnMode === 'tap',
     allowEdgeTap: pageTurnMode === 'tap',
@@ -417,6 +538,8 @@ export default function ReaderScreen({
     onTurnPage: turnPage,
     onToggleMenu: toggleChrome,
   });
+  const isContinuousScroll = continuousLayoutActive.current && pageTurnMode === 'scroll' && !isStreaming;
+  const listData: Array<ReaderBlock | ContinuousItem> = isContinuousScroll ? continuousItems : readerBlocks;
 
   return (
     <View style={[
@@ -485,39 +608,55 @@ export default function ReaderScreen({
         style={[styles.readerContentViewport, { transform: [{ translateX: pageTransitionX }] }]}
       >
         <FlatList
-          key={`${book.id}-${chapterIndex}`}
+          key={`${book.id}-${continuousListVersion}-${pageTurnMode}`}
           ref={scroll}
           style={styles.readerScroll}
-          contentContainerStyle={[styles.chapterContent, darkMode && styles.chapterContentDark]}
-          data={readerBlocks}
-          keyExtractor={(_, index) => `${chapterIndex}-${index}`}
+          contentContainerStyle={[
+            styles.chapterContent,
+            darkMode && styles.chapterContentDark,
+            isContinuousScroll && { paddingTop: 0, paddingBottom: 0 },
+          ]}
+          data={listData}
+          keyExtractor={(item, index) => 'key' in item ? item.key : `${chapterIndex}-${index}`}
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={7}
           accessibilityLabel="阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页"
-          onEndReached={isStreaming && pageTurnMode === 'scroll' && !streamDone ? () => { void loadNextTextWindow(); } : undefined}
+          onEndReached={isStreaming && pageTurnMode === 'scroll' && !streamDone
+            ? () => { void loadNextTextWindow(); }
+            : isContinuousScroll ? () => { void loadAdjacentChapter('next'); } : undefined}
           onEndReachedThreshold={0.65}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
-          renderItem={({ item, index }) => (
-            <Text onLayout={() => {
-              if (index === readerBlocks.length - 1) {
+          renderItem={({ item, index }) => {
+            if (isContinuousScroll && 'kind' in item && item.kind === 'heading') {
+              return (
+                <View style={{ paddingTop: 28 }}>
+                  <Text style={[styles.chapterEyebrow, darkMode && styles.textDarkMuted]}>第 {String(item.chapterIndex + 1).padStart(2, '0')} 章</Text>
+                  <Text style={[styles.chapterTitle, darkMode && styles.textDarkPrimary]}>{item.title}</Text>
+                  <View style={[styles.chapterDivider, darkMode && styles.chapterDividerDark]} />
+                </View>
+              );
+            }
+            const block = isContinuousScroll && 'kind' in item && item.kind === 'body' ? item.block : item as ReaderBlock;
+            return <Text onLayout={() => {
+              if (index === listData.length - 1) {
                 lastBlockLaidOut.current = true;
                 restorePositionIfReady();
               }
             }} style={[
               styles.chapterBody,
               darkMode && styles.chapterBodyDark,
-              { fontSize, lineHeight, marginBottom: item.paragraphEnd ? lineHeight : 0 },
-            ]}>{item.text}</Text>
-          )}
-          ListHeaderComponent={(
+              { fontSize, lineHeight, marginBottom: block.paragraphEnd ? lineHeight : 0 },
+            ]}>{block.text}</Text>;
+          }}
+          ListHeaderComponent={!isContinuousScroll ? (
             <>
               <Text style={[styles.chapterEyebrow, darkMode && styles.textDarkMuted]}>第 {String(chapterIndex + 1).padStart(2, '0')} 章</Text>
               <Text style={[styles.chapterTitle, darkMode && styles.textDarkPrimary]}>{currentChapter.title}</Text>
               <View style={[styles.chapterDivider, darkMode && styles.chapterDividerDark]} />
             </>
-          )}
+          ) : null}
           onLayout={(event) => {
             pageMetrics.current.viewportHeight = event.nativeEvent.layout.height;
             pageMetrics.current.viewportWidth = event.nativeEvent.layout.width;
@@ -528,13 +667,28 @@ export default function ReaderScreen({
                 chapterIndex,
                 widthDp: event.nativeEvent.layout.width,
                 heightDp: event.nativeEvent.layout.height,
-                renderedBlocks: readerBlocks.length,
+                renderedBlocks: listData.length,
               });
             }
             restorePositionIfReady();
           }}
           onContentSizeChange={(_, height) => {
             pageMetrics.current.contentHeight = height;
+            const pending = pendingContinuousLayout.current;
+            if (pending && pending.generation === continuousGeneration.current && height > pending.previousContentHeight) {
+              const addedHeight = height - pending.previousContentHeight;
+              if (pending.direction === 'previous') {
+                for (const [index, startY] of chapterStartY.current) chapterStartY.current.set(index, startY + addedHeight);
+                chapterStartY.current.set(pending.chapterIndex, 0);
+                const targetY = pending.previousScrollY + addedHeight;
+                pageMetrics.current.scrollY = targetY;
+                if (restorePending.current) restoreTargetY.current += addedHeight;
+                scroll.current?.scrollToOffset({ offset: targetY, animated: false });
+              } else {
+                chapterStartY.current.set(pending.chapterIndex, pending.previousContentHeight);
+              }
+              pendingContinuousLayout.current = null;
+            }
             if (height > 0 && !restorePending.current) pageTurnReady.current = true;
             if (restorePending.current) restorePositionIfReady(height);
             const advance = pendingPageAdvance.current;
@@ -546,13 +700,16 @@ export default function ReaderScreen({
             }
           }}
           onScroll={(event) => onScroll(event.nativeEvent.contentOffset.y)}
+          onScrollBeginDrag={() => { userDragging.current = true; }}
+          onScrollEndDrag={() => { userDragging.current = false; }}
           scrollEventThrottle={16}
           scrollEnabled={!closing && pageTurnMode === 'scroll'}
           showsVerticalScrollIndicator={false}
           onTouchStart={gestureHandlers.onPageTouchStart}
           onTouchEnd={gestureHandlers.onPageTouchEnd}
           onTouchCancel={gestureHandlers.onPageTouchCancel}
-          ListFooterComponent={isStreaming && streamLoading ? <ActivityIndicator color="#b64c3d" /> : null}
+          ListFooterComponent={isStreaming && streamLoading || loadingNextContinuousChapter
+            ? <ActivityIndicator color="#b64c3d" /> : null}
         />
       </Animated.View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -612,7 +769,7 @@ export default function ReaderScreen({
         visible={showReaderSettings}
         preferences={preferences}
         onClose={() => setShowReaderSettings(false)}
-        onChangePreferences={changeReaderPreferences}
+        onChangePreferences={handleReaderPreferencesChange}
       />
     </View>
   );

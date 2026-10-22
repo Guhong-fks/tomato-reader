@@ -178,7 +178,8 @@ function ancestorContainers(anchors: HtmlNode[]): HtmlNode[] {
 function isKnownCatalogContainer(node: HtmlNode): boolean {
   const id = (node.attrs.id ?? '').toLowerCase();
   const classes = (node.attrs.class ?? '').toLowerCase();
-  return id === 'list' || /(?:^|[\s_-])(listmain|book_list2|chapter-list|chapterlist|catalog|mulu-list)(?:$|[\s_-])/.test(`${id} ${classes}`);
+  return id === 'list' || /(?:^|[\s_-])(listmain|book_list2|chapter-list|chapterlist|catalog|mulu-list)(?:$|[\s_-])/.test(`${id} ${classes}`)
+    || classes.split(/\s+/).includes('alice-index-list');
 }
 
 function nodeDepth(node: HtmlNode): number {
@@ -211,6 +212,17 @@ function inCatalogPager(node: HtmlNode): boolean {
     if (current.tag === 'body' || current.tag === '#root') break;
   }
   return false;
+}
+
+function disabledCatalogPagerControl(node: HtmlNode): boolean {
+  if (!inCatalogPager(node)) return false;
+  const label = clean(textContent(node));
+  const disabled = Object.prototype.hasOwnProperty.call(node.attrs, 'disabled')
+    || node.attrs['aria-disabled']?.toLowerCase() === 'true'
+    || /(?:^|[\s_-])disabled(?:$|[\s_-])/i.test(nodeLabel(node));
+  if (disabled) return true;
+  return /^javascript:\s*void\s*\(\s*0\s*\)\s*;?$/i.test((node.attrs.href ?? '').trim())
+    && /^(?:没有了|无(?:上一页|下一页)|暂无(?:上一页|下一页)|已是首页|已是最后一页)$/i.test(label);
 }
 
 function catalogPageUrls(root: HtmlNode, base: string, origin: string): string[] {
@@ -258,6 +270,7 @@ function hasUnknownCatalogPagination(root: HtmlNode, base: string, origin: strin
   };
   const anchors = elements(root, (node) => node.tag === 'a' && !!node.attrs.href && !forbiddenAncestor(node));
   for (const anchor of anchors) {
+    if (disabledCatalogPagerControl(anchor)) continue;
     const inPager = inCatalogPager(anchor);
     const label = clean(textContent(anchor));
     const isNext = /^(?:下一页|下页|next|›|»|>+)$/i.test(label) || /下一页|下页|next-page/i.test(`${anchor.attrs.id ?? ''} ${anchor.attrs.class ?? ''}`);

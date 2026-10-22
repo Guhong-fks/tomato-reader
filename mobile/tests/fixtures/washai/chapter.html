@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+    <title>第1章 一段残留的烙印-《太古神族》-在线阅读-书海阁</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+<script>
+(function (doc, win) {
+    try {
+        var path = String((win.location && win.location.pathname) || "").toLowerCase();
+        var root = doc.documentElement;
+        var addRootClass = function (token) {
+            if (!token || !root || new RegExp("(^|\\s)" + token + "(\\s|$)").test(root.className || "")) {
+                return;
+            }
+            root.className = (root.className ? root.className + " " : "") + token;
+        };
+        addRootClass("front-first-paint");
+
+        var nav = "";
+        if (path === "/" || path === "/index" || path === "/index.html") {
+            nav = "home";
+        } else if (path.indexOf("/book/bookclass") === 0) {
+            nav = "bookclass";
+        } else if (path.indexOf("/book/book_ranking") === 0) {
+            nav = "ranking";
+        } else if (path.indexOf("/pay/") === 0 || path === "/pay") {
+            nav = "pay";
+        } else if (path.indexOf("/author/") === 0 || path === "/author") {
+            nav = "author";
+        }
+        if (nav) {
+            addRootClass("front-nav-" + nav);
+        }
+
+        var isReadPage = /^\/book\/\d+\/\d+\.html$/.test(path) || path === "/book/book_content.html";
+        if (isReadPage || !win.localStorage || win.localStorage.getItem("siteThemeMode") !== "dark") {
+            return;
+        }
+        addRootClass("site-dark");
+        var applyBodyDarkClass = function () {
+            var body = doc.body;
+            if (!body) {
+                return false;
+            }
+            if (!/(^|\s)site-dark(\s|$)/.test(body.className || "")) {
+                body.className = (body.className ? body.className + " " : "") + "site-dark";
+            }
+            return true;
+        };
+        if (!applyBodyDarkClass()) {
+            if (win.MutationObserver) {
+                var bodyObserver = new win.MutationObserver(function () {
+                    if (applyBodyDarkClass()) {
+                        bodyObserver.disconnect();
+                    }
+                });
+                bodyObserver.observe(root, {childList: true});
+            }
+            doc.addEventListener("DOMContentLoaded", applyBodyDarkClass, false);
+        }
+    } catch (e) {
+    }
+})(document, window);
+</script>
+
+<style>
+    html{background:#f5f5f5}
+    html.site-dark{background:#11161c;color-scheme:dark}
+    html.front-first-paint body{background:#f5f5f5}
+    html.site-dark.front-first-paint body{background:#11161c;color:#d1d7df}
+    html.front-first-paint .mainNav .nav li a{transition:none!important}
+    html.front-nav-home .mainNav .nav li[data-nav="home"] a,
+    html.front-nav-bookclass .mainNav .nav li[data-nav="bookclass"] a,
+    html.front-nav-ranking .mainNav .nav li[data-nav="ranking"] a,
+    html.front-nav-pay .mainNav .nav li[data-nav="pay"] a,
+    html.front-nav-author .mainNav .nav li[data-nav="author"] a{background:#f8fffb;color:#2c8a63;border-color:rgba(255,255,255,.78)}
+    html.site-dark.front-nav-home .mainNav .nav li[data-nav="home"] a,
+    html.site-dark.front-nav-bookclass .mainNav .nav li[data-nav="bookclass"] a,
+    html.site-dark.front-nav-ranking .mainNav .nav li[data-nav="ranking"] a,
+    html.site-dark.front-nav-pay .mainNav .nav li[data-nav="pay"] a,
+    html.site-dark.front-nav-author .mainNav .nav li[data-nav="author"] a{background:#ecfff5;color:#206046;border-color:rgba(255,255,255,.82)}
+    html,body{max-width:100%}
+    img{max-width:100%;height:auto}
+    .header,.topMain,.mainNav,.main,.channelWrap,.box_center,.leftBox,.rightBox,.picRecommend,.searchBar,.bookShelf{max-width:100%;box-sizing:border-box}
+    .searchBar,.searchBar .search,.searchBar .s_int,.bookShelf,.mainNav .box_center,.mainNav .nav,.mainNav .nav li,.mainNav .nav li a{min-width:0}
+    .mainNav .nav li a,.updateTable .name a,.updateTable .chapter a,.updateTable .author a,.updateTable .style a{overflow-wrap:anywhere;word-break:break-word}
+    .updateTable table{width:100%;table-layout:fixed}
+</style>
+<script data-site-name="书海阁" data-site-domain="book.washai.net" data-site-logo="/localPic/2026/05/06/be5dec8d-31af-474e-9b13-2ca535dce417.transparent.png" data-site-logo-dark="/localPic/2026/05/06/be5dec8d-31af-474e-9b13-2ca535dce417.transparent.png" data-site-default-book-cover="/images/default-book-cover.png" data-site-default-user-avatar="/localPic/2026/08/09/5bd46fdb-2365-44f6-a164-d6d3db058665.svg">
+(function (script, doc) {
+    if (!script) {
+        return;
+    }
+    function attr(name) {
+        var value = script.getAttribute(name) || "";
+        return /\{\{SITE_[A-Z_]+\}\}/.test(value) ? "" : value;
+    }
+    function meta(name) {
+        var el = doc.querySelector("meta[name='" + name + "']");
+        return el ? (el.getAttribute("content") || "") : "";
+    }
+    window.__frontSiteInfo = {
+        name: attr("data-site-name"),
+        domain: attr("data-site-domain"),
+        keyword: meta("keywords"),
+        description: meta("description"),
+        logo: attr("data-site-logo"),
+        logoDark: attr("data-site-logo-dark"),
+        defaultBookCover: attr("data-site-default-book-cover") || "/images/default-book-cover.png",
+        defaultUserAvatar: attr("data-site-default-user-avatar") || "/system-static/default-user-avatar.svg"
+    };
+
+    var avatarColors = ["#3b82f6", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"];
+    var builtInDefaultAvatars = {
+        "/images/man.png": true,
+        "/system-static/default-user-avatar.svg": true,
+        "/admin-static/img/default-user-avatar.svg": true
+    };
+
+    function avatarName(user) {
+        var source = user || {};
+        return String(source.nickName || source.username || "未知用户").trim() || "未知用户";
+    }
+
+    function avatarInitial(name) {
+        var normalized = String(name || "").trim();
+        return normalized ? Array.from(normalized)[0].toLocaleUpperCase() : "?";
+    }
+
+    function avatarColor(name) {
+        var normalized = String(name || "").trim();
+        var hash = 0;
+        Array.from(normalized).forEach(function (character) {
+            hash = (hash * 31 + (character.codePointAt(0) || 0)) >>> 0;
+        });
+        return avatarColors[hash % avatarColors.length];
+    }
+
+    function isDefaultAvatar(photo) {
+        var value = String(photo || "").trim();
+        var configured = String(window.__frontSiteInfo.defaultUserAvatar || "").trim();
+        return !value || builtInDefaultAvatars[value] || value === configured;
+    }
+
+    function normalizeAvatarPhoto(photo) {
+        var value = String(photo || "").trim();
+        var compact = value.toLowerCase().replace(/\s+/g, "");
+        if (compact.indexOf("javascript:") === 0 || compact.indexOf("data:text/html") === 0) {
+            return "";
+        }
+        return value;
+    }
+
+    function showInitial(element, name) {
+        element.innerHTML = "";
+        element.classList.add("user-initial-avatar");
+        element.style.setProperty("--user-avatar-color", avatarColor(name));
+        element.textContent = avatarInitial(name);
+    }
+
+    function renderAvatar(element, user) {
+        if (!element) {
+            return element;
+        }
+        var source = user || {};
+        var name = avatarName(source);
+        var photo = normalizeAvatarPhoto(source.userPhoto);
+        element.classList.add("front-user-avatar");
+        element.setAttribute("data-avatar-name", name);
+        element.setAttribute("aria-label", name + "的头像");
+        if (isDefaultAvatar(photo)) {
+            showInitial(element, name);
+            return element;
+        }
+        var image = doc.createElement("img");
+        image.alt = "";
+        image.src = photo;
+        image.addEventListener("error", function () {
+            showInitial(element, name);
+        }, {once: true});
+        element.innerHTML = "";
+        element.classList.remove("user-initial-avatar");
+        element.style.removeProperty("--user-avatar-color");
+        element.appendChild(image);
+        return element;
+    }
+
+    function createAvatar(user, className) {
+        var element = doc.createElement("span");
+        element.className = className || "";
+        return renderAvatar(element, user);
+    }
+
+    function avatarMarkup(user, className) {
+        return createAvatar(user, className).outerHTML;
+    }
+
+    doc.addEventListener("error", function (event) {
+        var image = event.target;
+        var avatar = image && image.parentElement;
+        if (!avatar || !avatar.classList.contains("front-user-avatar")) {
+            return;
+        }
+        showInitial(avatar, avatar.getAttribute("data-avatar-name") || "未知用户");
+    }, true);
+
+    window.FrontUserAvatar = {
+        initial: avatarInitial,
+        color: avatarColor,
+        isDefault: isDefaultAvatar,
+        render: renderAvatar,
+        create: createAvatar,
+        markup: avatarMarkup
+    };
+})(document.currentScript, document);
+</script>
+<link rel="stylesheet" href="/css/common/base.css?_fv=dmbbfc0vj2f414yy&v=20261014_2"/>
+<link rel="stylesheet" href="/css/common/front_page_skeleton.css?_fv=dmbbfc0vj2f4g5z&v=20261003_2"/>
+<link rel="stylesheet" href="/css/common/chat_widget.css?_fv=dmbbfc0vj2f4erp&v=20261014_2"/>
+<script src="/javascript/common/front_page_skeleton.js?_fv=dmbbfc0vj2f4g0v&v=20261007_1"></script>
+
+    <link rel="stylesheet" href="/css/custom/read.css?_fv=dmbbfc0vj2f422e5&v=20261010_1"/>
+    <link rel="stylesheet" href="/css/custom/book.css?_fv=dmbbfc0vj2f41pv1&v=20261013_1"/>
+<meta name="keywords" content="书海阁,太古神族,第1章 一段残留的烙印,在线阅读"/>
+<meta name="description" content="正在阅读《太古神族》第1章 一段残留的烙印，持续更新最新章节内容。 本章内容摘要：“莫阳，四长老已经死了，你还有脸跪在这里？你该以死谢罪！” “四长老因你而陨落，让我灵虚宗蒙受巨大损失，你死不足惜！” “修炼这么多年，连凝气境都踏不进去，。"/>
+<link rel="canonical" href="https://book.washai.net/book/1262260513468565390/2039351400477281907.html"/>
+<meta name="go-novel-seo-rendered" content="1"/>
+<meta property="og:site_name" content="书海阁"/>
+<meta property="og:type" content="article"/>
+<meta property="og:url" content="https://book.washai.net/book/1262260513468565390/2039351400477281907.html"/>
+<meta property="og:title" content="第1章 一段残留的烙印-《太古神族》-在线阅读-书海阁"/>
+<meta name="twitter:title" content="第1章 一段残留的烙印-《太古神族》-在线阅读-书海阁"/>
+<meta property="og:description" content="正在阅读《太古神族》第1章 一段残留的烙印，持续更新最新章节内容。 本章内容摘要：“莫阳，四长老已经死了，你还有脸跪在这里？你该以死谢罪！” “四长老因你而陨落，让我灵虚宗蒙受巨大损失，你死不足惜！” “修炼这么多年，连凝气境都踏不进去，。"/>
+<meta name="twitter:description" content="正在阅读《太古神族》第1章 一段残留的烙印，持续更新最新章节内容。 本章内容摘要：“莫阳，四长老已经死了，你还有脸跪在这里？你该以死谢罪！” “四长老因你而陨落，让我灵虚宗蒙受巨大损失，你死不足惜！” “修炼这么多年，连凝气境都踏不进去，。"/>
+<meta property="og:image" content="https://book.washai.net/localPic/2026/07/22/f4151333-2301-4eb3-9cad-b74ea963b57c.jpg"/>
+<meta name="twitter:image" content="https://book.washai.net/localPic/2026/07/22/f4151333-2301-4eb3-9cad-b74ea963b57c.jpg"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://book.washai.net/","name":"书海阁","position":1},{"@type":"ListItem","item":"https://book.washai.net/book/bookclass.html?c=1","name":"玄幻奇幻","position":2},{"@type":"ListItem","item":"https://book.washai.net/book/1262260513468565390.html","name":"太古神族","position":3},{"@type":"ListItem","item":"https://book.washai.net/book/1262260513468565390/2039351400477281907.html","name":"第1章  一段残留的烙印","position":4}]}</script>
+</head>
+<body class="read_style_1 immersive-read">
+<script>
+    try {
+        document.body.classList.toggle("read_flip_mode", localStorage.getItem("readPageMode") === "flip");
+        document.body.classList.toggle("read_chapter_nav_manual", localStorage.getItem("readChapterNavMode") === "manual");
+    } catch (e) {
+    }
+</script>
+
+<input type="hidden" id="bookId" value="1262260513468565390"/>
+<input type="hidden" id="bookName" value="太古神族"/>
+<input type="hidden" id="preIndexName" value="第1章  一段残留的烙印"/>
+<input type="hidden" id="preContentId" value="2039351400477281907"/>
+<input type="hidden" id="preIndexId" value="0"/>
+<input type="hidden" id="nextIndexId" value="2039351400477281908"/>
+
+<div class="header">
+    <svg class="front-icon-sprite" aria-hidden="true" focusable="false">
+        <symbol id="front-icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4.5 20c.7-4.1 3.2-6.2 7.5-6.2s6.8 2.1 7.5 6.2"></path></symbol>
+        <symbol id="front-icon-message" viewBox="0 0 24 24"><path d="M4 5.5h16v11H8l-4 3v-14Z"></path></symbol>
+        <symbol id="front-icon-logout" viewBox="0 0 24 24"><path d="M10 5H5v14h5"></path><path d="m14 8 4 4-4 4M8 12h10"></path></symbol>
+        <symbol id="front-icon-heart" viewBox="0 0 24 24"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.9 8.8 8.8-8.8a5.5 5.5 0 0 0 0-7.8Z"></path></symbol>
+        <symbol id="front-icon-unlike" viewBox="0 0 24 24"><path d="M7 3h10v12h-4l-2 6-2-1v-5H5a2 2 0 0 1-2-2l2-8a2 2 0 0 1 2-2Z"></path><path d="M17 3h4v12h-4"></path></symbol>
+        <symbol id="front-icon-reply" viewBox="0 0 24 24"><path d="m9 8-5 4 5 4"></path><path d="M5 12h8a6 6 0 0 1 6 6v1"></path></symbol>
+        <symbol id="front-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 3h6l1 4H8l1-4ZM6 7l1 14h10l1-14"></path><path d="M10 11v6M14 11v6"></path></symbol>
+        <symbol id="front-icon-send" viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8-8-2Z"></path><path d="m11 13 5-5"></path></symbol>
+        <symbol id="front-icon-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"></path></symbol>
+        <symbol id="front-icon-bookmark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4V3Z"></path></symbol>
+        <symbol id="front-icon-book-open" viewBox="0 0 24 24"><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5v-16Z"></path><path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5v-16Z"></path></symbol>
+        <symbol id="front-icon-comment" viewBox="0 0 24 24"><path d="M4 5h16v12H8l-4 4V5Z"></path><path d="M8 9h8M8 13h5"></path></symbol>
+        <symbol id="front-icon-feedback" viewBox="0 0 24 24"><path d="M4 4h16v12h-6l-4 4v-4H4V4Z"></path><path d="M12 8v3m0 3h.01"></path></symbol>
+        <symbol id="front-icon-to-top" viewBox="0 0 24 24"><path d="M6 6h12M4 18l8-8 8 8"></path></symbol>
+        <symbol id="front-icon-to-bottom" viewBox="0 0 24 24"><path d="M6 18h12M4 6l8 8 8-8"></path></symbol>
+        <symbol id="front-icon-refresh-cw" viewBox="0 0 24 24"><path d="M21 2v6h-6M3 22v-6h6"></path><path d="M3 12a9 9 0 0 1 15.36-6.36L21 8M21 12a9 9 0 0 1-15.36 6.36L3 16"></path></symbol>
+        <symbol id="front-icon-file-text" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Z"></path><path d="M14 3v5h5M9 12h6M9 16h6"></path></symbol>
+        <symbol id="front-icon-external-link" viewBox="0 0 24 24"><path d="M14 4h6v6"></path><path d="m20 4-9 9"></path><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"></path></symbol>
+        <symbol id="front-icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"></path></symbol>
+        <symbol id="front-icon-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"></circle><circle cx="17" cy="9" r="2.5"></circle><path d="M3.5 20v-2.2c0-3 2.2-5 5.5-5s5.5 2 5.5 5V20M14 14c3.6-.7 6.5 1.2 6.5 4V20"></path></symbol>
+        <symbol id="front-icon-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h4l9 4V6l-9 4H4Zm4 4 1.5 5h3L11 15"></path><path d="M20 9v6"></path></symbol>
+        <symbol id="front-icon-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"></path></symbol>
+        <symbol id="front-icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"></path></symbol>
+        <symbol id="front-icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></symbol>
+        <symbol id="front-icon-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M8 14c1 2 2.3 3 4 3s3-1 4-3M9 9h.01M15 9h.01"></path></symbol>
+    </svg>
+    <a class="skip-link" href="#mainContent">跳到主要内容</a>
+    <div class="topMain">
+        <div class="box_center">
+            <a href="/" class="front-brand" aria-label="书海阁首页"><svg class="ui-icon" aria-hidden="true"><use href="#front-icon-book-open"></use></svg><span>书海阁</span></a>
+            <div class="searchBar">
+                <div class="search cf" role="search">
+                    <input type="text" placeholder="书名、作者、关键字" class="s_int" name="searchKey" id="searchKey" autocomplete="off" aria-label="搜索书名、作者或关键字" aria-controls="searchHistoryBox" aria-expanded="false"/>
+                    <label class="search_btn" id="btnSearch" for="searchKey" role="button" tabindex="0" aria-label="开始搜索"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.8 4.2a6.6 6.6 0 1 1 0 13.2 6.6 6.6 0 0 1 0-13.2Zm0 2.4a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4Zm5.1 9.1 4.2 4.2a1.2 1.2 0 0 1-1.7 1.7l-4.2-4.2a1.2 1.2 0 0 1 1.7-1.7Z"/></svg></label>
+                </div>
+                <div class="search-history-box search-history-popover" id="searchHistoryBox" hidden aria-hidden="true">
+                    <div class="search-history-head">
+                        <span class="search-history-title">历史搜索</span>
+                        <button type="button" class="search-history-clear-all" id="searchHistoryClearAll">清空</button>
+                    </div>
+                    <div class="search-history-list" id="searchHistoryList" aria-live="polite"></div>
+                    <section id="hotSearchSection" class="hot-search-section" hidden aria-labelledby="hotSearchTitle">
+                        <div class="search-history-head"><span id="hotSearchTitle" class="search-history-title">热门搜索</span></div>
+                        <div id="hotSearchList" class="search-history-list" aria-live="polite"></div>
+                    </section>
+                </div>
+            </div>
+            <div class="bookShelf" id="headerUserInfo">
+                <a class="sj_link" href="/user/favorites.html" aria-label="书架" title="书架">书架</a>
+                <span class="header-divider" aria-hidden="true"></span>
+                <a class="referral_link" href="/user/referral.html" aria-label="邀请好友" title="邀请好友"><svg class="ui-icon" aria-hidden="true"><use href="#front-icon-send"></use></svg><span>邀请</span></a>
+                <span class="header-divider" aria-hidden="true"></span>
+                <a id="siteThemeToggle" class="theme_toggle is-to-dark" href="#" data-theme="light" title="切换到暗夜模式" aria-label="切换到暗夜模式"><span class="theme_toggle_icon" aria-hidden="true"></span></a>
+                <span class="header-divider" aria-hidden="true"></span>
+                <span class="user_link" data-front-auth-state="guest" data-front-user-name="" data-front-user-photo="" data-front-auth-pending="1"><a href="/user/login.html" class="mr15">登录</a></span>
+                <script>
+                (function () {
+                    var holder = document.currentScript && document.currentScript.previousElementSibling;
+                    if (!holder || !/(^|\s)user_link(\s|$)/.test(holder.className || "")) {
+                        return;
+                    }
+                    function trim(value) {
+                        return String(value == null ? "" : value).replace(/^\s+|\s+$/g, "");
+                    }
+                    function readCookie(name) {
+                        var text = document.cookie || "";
+                        var rows = text.split(";");
+                        for (var i = 0; i < rows.length; i++) {
+                            var row = rows[i].replace(/^\s+|\s+$/g, "");
+                            if (row.substring(0, name.length + 1) === name + "=") {
+                                try {
+                                    return decodeURIComponent(row.substring(name.length + 1));
+                                } catch (e) {
+                                    return row.substring(name.length + 1);
+                                }
+                            }
+                        }
+                        return "";
+                    }
+                    function safePhoto(value) {
+                        value = trim(value);
+                        var compact = value.toLowerCase().replace(/\s+/g, "");
+                        if (!value || value === "null" || value === "undefined" || compact.indexOf("javascript:") === 0 || compact.indexOf("data:text/html") === 0) {
+                            return "";
+                        }
+                        return value;
+                    }
+                    function escapeHTML(value) {
+                        return String(value == null ? "" : value)
+                            .replace(/&/g, "&amp;")
+                            .replace(/</g, "&lt;")
+                            .replace(/>/g, "&gt;")
+                            .replace(/"/g, "&quot;")
+                            .replace(/'/g, "&#39;");
+                    }
+                    function readClaims(token) {
+                        try {
+                            var parts = String(token || "").split(".");
+                            if (parts.length !== 3) {
+                                return {};
+                            }
+                            var payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+                            while (payload.length % 4) {
+                                payload += "=";
+                            }
+                            return JSON.parse(window.atob(payload) || "{}");
+                        } catch (e) {
+                            return {};
+                        }
+                    }
+                    function isActiveToken(token) {
+                        var claims = readClaims(token);
+                        var exp = parseInt(claims && claims.exp, 10);
+                        if (!(exp > 0)) {
+                            return false;
+                        }
+                        return exp > Math.floor(new Date().getTime() / 1000);
+                    }
+                    function readCache() {
+                        try {
+                            return JSON.parse(localStorage.getItem("frontHeaderUser") || "{}");
+                        } catch (e) {
+                            return {};
+                        }
+                    }
+                    var token = trim(readCookie("Authorization"));
+                    var state = trim(readCookie("FrontLogin"));
+                    if (!token || token.toLowerCase() === "null" || token.toLowerCase() === "undefined" || token.split(".").length !== 3 || state !== "1" || !isActiveToken(token)) {
+                        holder.removeAttribute("data-front-auth-pending");
+                        return;
+                    }
+                    var cache = readCache();
+                    var claims = readClaims(token);
+                    var name = trim(cache.nickName || cache.username || claims.nick_name || claims.username || claims.sub || "个人中心");
+                    var photo = safePhoto(cache.userPhoto);
+                    var icon = function (name) { return '<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#front-icon-' + name + '"></use></svg>'; };
+                    var account = document.createElement("span");
+                    account.className = "user_account";
+                    account.innerHTML = '<button type="button" class="user_avatar_link" data-front-account-trigger="1" aria-haspopup="menu" aria-expanded="false" title="' + escapeHTML(name) + '"><span class="user-account-unread-dot" hidden></span></button><span class="user_account_menu" role="menu" hidden><a href="/user/userinfo.html" role="menuitem">' + icon('user') + '<span>个人中心</span></a><a href="/user/interaction.html" role="menuitem">' + icon('message') + '<span>消息</span><span class="interaction-unread-badge" hidden></span></a><button type="button" role="menuitem" data-front-logout="1">' + icon('logout') + '<span>退出登录</span></button></span>';
+                    var trigger = account.querySelector("[data-front-account-trigger='1']");
+                    trigger.insertBefore(window.FrontUserAvatar.create({username: name, userPhoto: photo}, "header-user-avatar"), trigger.firstChild);
+                    holder.setAttribute("data-front-auth-state", "login");
+                    holder.setAttribute("data-front-user-name", name);
+                    holder.setAttribute("data-front-user-photo", photo);
+                    holder.innerHTML = "";
+                    holder.appendChild(account);
+                    holder.removeAttribute("data-front-auth-pending");
+                })();
+                </script>
+            </div>
+        </div>
+    </div>
+    <div class="mainNav" id="mainNav">
+        <div class="box_center">
+            <ul class="nav" id="navModule">
+                <li data-nav="home"><a href="/">首页</a></li>
+                <li data-nav="bookclass"><a href="/book/bookclass.html">全部作品</a></li>
+                <li data-nav="ranking"><a href="/book/book_ranking.html">排行榜</a></li>
+                <li data-nav="pay"><a href="/pay/index.html">充值</a></li>
+                <li data-nav="author"><a href="/author/index.html" target="_blank">作家专区</a></li>
+            </ul>
+        </div>
+    </div>
+    <div class="front-page-skeleton" id="frontPageSkeleton" hidden aria-hidden="true">
+        <div class="front-page-skeleton__content"></div>
+    </div>
+    <script>window.FrontPageSkeleton && window.FrontPageSkeleton.mount();</script>
+</div>
+
+<div id="showDetail" tabindex="-1">
+    <div class="readBody cf">
+        <div class="readMain cf">
+            <div class="read_menu">
+                <div class="menu_left">
+                    <ul>
+                        <li><a class="ico_catalog" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&order=asc" id="catalogLink" title="目录"><b>目录</b></a></li>
+                        <li><a class="ico_page" href="/book/1262260513468565390.html" id="bookLink" title="返回简介"><b>简介</b></a></li>
+                        <li class="li_shelf" id="cFavs"><a class="ico_shelf" href="#" title="加书架"><b>加书架</b></a></li>
+                        <li><a class="ico_comment" href="/book/1262260513468565390.html#comments" id="commentLink" title="评论"><b>评论</b></a></li>
+                        <li><a class="ico_night" href="#" id="pcReadNightBtn" title="夜间" aria-label="切换到夜间模式" aria-pressed="false"><b>夜间</b></a></li>
+                        <li><a class="ico_setup" href="#" title="设置"><b>设置</b></a></li>
+                    </ul>
+                </div>
+                <div class="menu_right">
+                    <ul>
+                        <li><a class="ico_pagePrev" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&amp;order=asc" id="preLink" title="上一章"><i>上一章</i></a></li>
+                        <li><a class="ico_pageNext" href="/book/1262260513468565390/2039351400477281908.html" id="nextLink" title="下一章"><i>下一章</i></a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="readWrap">
+                <div class="bookNav" id="bookNav"><div class="bookNavTrail"><a class="bookNavBackLink" href="/book/1262260513468565390.html"><span class="bookNavBackText">太古神族</span></a></div></div>
+                <div class="nextPageBox nextPageBoxTop">
+                    <a class="prev" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&amp;order=asc" id="preTopLink">上一章</a>
+                    <a class="dir" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&order=asc" id="dirTopLink">目录</a>
+                    <a class="next" href="/book/1262260513468565390/2039351400477281908.html" id="nextTopLink">下一章</a>
+                </div>
+                <div id="readcontent">
+                    <div class="textbox cf">
+                        <div class="book_title">
+                            <div class="chapterVolumeName" id="chapterVolumeName" hidden></div>
+                            <h1><span id="indexName">第1章  一段残留的烙印</span></h1>
+                            <div class="titleProgress" aria-hidden="true"><em class="titleChapterProgress" id="chapterProgress" aria-live="polite"></em><em class="titlePageProgress" id="flipPageProgress" aria-live="polite">1/1</em></div>
+                            <div class="chapterInfoCard">
+                                <div class="textinfo">
+                                    作者：<a href="/book/bookclass.html?k=%E5%AD%90%E8%8E%AB%E8%B0%A6" id="authorLink">子莫谦</a><span id="wordCount">字数：3.4千字</span><span id="updateTime">更新时间：2026-07-22 11:40:10</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="chapterSplitLine"></div>
+
+                        <div class="txtwrap" id="readPanel">
+                            <div id="showReading" class="readBox"><section class="readChapterAppendBlock readChapterPrimaryBlock" id="readAppendChapter_2039351400477281907" data-index-id="2039351400477281907"><div class="readChapterAppendHeader"><span class="readChapterAppendText">第1章  一段残留的烙印</span></div><div class="readChapterAppendBody"><p>“莫阳，四长老已经死了，你还有脸跪在这里？你该以死谢罪！”</p><p>“四长老因你而陨落，让我灵虚宗蒙受巨大损失，你死不足惜！”</p><p>“修炼这么多年，连凝气境都踏不进去，莫阳，你就是一个废物，灵虚宗不养废物，滚出灵虚宗！”</p><p>“四长老已经陨落了，再无人护着你，宗主已经下令自明日起，木峰并入主峰，今后灵虚宗再无你的立足之地！”</p><p>……</p><p>灵虚宗后山，一座衣冠冢前，一个十五六岁的少年神色呆滞的跪在那里。</p><p>面对十余名宗门弟子的各种呵斥和怒骂声，有人甚至手指都指到了他额头上……</p><p>但他恍若未闻……</p><p>表情木纳，眼神空洞，犹如一具行尸走肉。</p><p>他就是莫阳！</p><p>如今木峰仅剩的弟子。</p><p>木峰本是灵虚宗的五峰之一，但这些年来却彻底没落。</p><p>因为四长老常外出为他寻求各种药材，无心顾及木峰的诸多事宜，宗门对此异常不满，曾经木峰的弟子要么被宗门直接撤走，要么自行加入其他几峰，木峰早已没人了。</p><p>此次木峰被合并，莫阳早已有预料。</p><p>只是真的到了这一天，他心中还是莫名的失落。</p><p>看着眼前那新垒的衣冠冢，他脑海中不断浮现出那张慈祥的面孔，挥之不去……</p><p>在他心中，四长老不仅是他的师父，也是他在这个世界唯一的亲人。</p><p>他本是一个孤儿，十年前四长老外出历练，从凶兽口中将他救下，随后将他带回灵虚宗，收他为徒，教导他修行。</p><p>当时他刚接触修行便能直接凝聚真气，惊人的悟性轰动了整个灵虚宗。</p><p>只是他做梦也没想到等待他的并不是华丽的光环，而是无尽的绝望和黑暗。</p><p>修行十年，他连修者的第一个境界凝气境都没能迈进去，因为他无法将凝聚的真气贮存于经脉中。</p><p>在修炼一途，莫阳就是名副其实的废物。</p><p>这十年来，四长老给他讲述的有关武道的知识以及交给他的功法心诀他都早已熟记在心。</p><p>但……</p><p>如今这一切对他来说，更像是一种无情的嘲讽。</p><p>这些年，四长老一直想尽办法寻求各种方法，不想让他妖孽般的天赋被埋没。</p><p>然而，到头来终究是一场空。</p><p>半月前，有消息称十万大山中惊现圣草，引得各大宗门前往，四长老听闻消息后，不顾众人劝阻，执意前往。</p><p>他知道，这极可能是改变莫阳命运的机会……</p><p>结果一去不复返！</p><p>随后灵虚宗数位长老暗中前去调查，从一些修者口中得知四长老为了抢夺圣草，结果被大道宗强者出手击杀。</p><p>大道宗是一个恐怖到无法想象的巅峰大势力，传承万载岁月，底蕴深不可测。</p><p>面对这样的庞然大物，灵虚宗的长老敢怒不敢言，将所有的责任都转移到了莫阳身上。</p><p>众多弟子亦是如此，自那开始，莫阳每天面对的便是铺天盖地的恶毒言语。</p><p>“明日之后，灵虚宗再无木峰，你自谋生路去吧！”二长老遥遥朝这里看了一眼，丢下这么一句话，随后便转身离去了。</p><p>待众弟子离去后，莫阳独自坐在那座衣冠冢前，看着四周荒草萋萋，听着那从耳旁吹过的呜呜风声，心绪低落到了谷底。</p><p>“是时候离去了……”</p><p>许久，他轻声自语。</p><p>只是继而是无尽的迷茫涌上心头。</p><p>他去哪？</p><p>又能到哪去？</p><p>短暂的迷茫，他眼中泛起了一抹自嘲。</p><p>自语道：“我本就是一个孤儿，天大地大，何处不为家！”</p><p>“师父……你放心，我一定会踏足武道，会成为强者，他日定为你报仇！”</p><p>对于他自身的情况，他也想不明白，一切看似与常人无异，但他就是无法将凝练的真气贮存于经脉中，每次凝聚出来的真气都会在短时间内消失，十年来皆是如此。</p><p>不仅四长老无力，灵虚宗众长老亦是没有半点头绪，也寻不到缘由。</p><p>天际，夕阳的最后一缕余晖淡去，整个天地间都陷入了黑暗中。</p><p>莫阳知道，这是他留在灵虚宗的最后一晚了。</p><p>他默默盘坐在那衣冠冢前，心法运转，一缕真气缓缓在他经脉中凝聚，与往常一样，真气凝聚出来没多久便缓缓消散了。</p><p>他无奈的叹了一口气，十年来皆是如此，他早已习惯了。</p><p>而且最近每次凝聚真气，他都感觉丹田的位置都会传来丝丝痛感，身躯犹如在撕裂一般，这让莫阳心中生出一丝惊恐。</p><p>因为丹田若是碎裂，他就真的与修炼之路彻底无缘了。</p><p>然而就在此时，他周身蓦然一颤。</p><p>紧随其后，他的丹田位置像是碎裂一般，居然传出一道清脆的破裂声。</p><p>莫阳脸色大变，难道上天真的要绝了自己的修炼之路？</p><p>只是结果似乎和他想象的不一样。</p><p>修者达到通灵境才能开辟的丹田此时竟然莫名其妙被瞬间贯通，突如其来的变故让莫阳直接懵了。</p><p>因为这一刻，竟然有一股磅礴的真气从丹田中疯狂的汹涌而出，一瞬间充盈在他周身经脉中。</p><p>莫阳愣住，难道这些年凝练的真气并非真的消失，而是被丹田吸纳进去了？</p><p>而且在丹田被贯通的瞬间，像是有什么东西被冲开了一样，除了真气之外，还有一股强横的力量从丹田中爆发而出。</p><p>莫阳心中震惊万分，短短几息的时间，他感觉周身经脉像是要被撑爆了一样，传出阵阵撕裂般的剧痛。</p><p>这种情况以往从未出现过，一时间让他措手不及。</p><p>还未等他回神，四周景象瞬间大变，再睁眼时，他居然来到了一片灰蒙蒙的空间中。</p><p>莫阳心中波澜滔天，他意识是清醒的，但此时所发生的一切已经颠覆了他的认知，像是在做一个荒诞离奇的梦。</p><p>这是什么地方？</p><p>他急忙扫视四周……</p><p>这里像是一座残破的废墟，到处有断石横陈，曾经似乎经历过一场恐怖的大战，因为那断石间依稀还能看到一些残缺不全的尸骸。</p><p>紧接着他瞳孔一阵收缩，因为不远处竟然立着一道人影！</p><p>那人背对他而立，身材高大魁梧。</p><p>立在那里，像是一座高不可攀的巨峰，似一位远古的神魔。</p><p>这已经彻底超出了莫阳对修者的认知，眼前那身影无形中给人一种极其可怕的压迫感，哪怕只是看一眼，也能感受到那种无与伦比的气势。</p><p>莫阳目光看去的同时，那身影也缓缓转过身来。</p><p>那是一位中年男子！</p><p>只是其面孔有些模糊，明明就在不远处，但恍惚间又像是隔着千万里之遥。</p><p>“你是谁？”</p><p>莫阳不由自主的退后，下意识的开口询问。</p><p>直觉告诉他，这绝对是一个强大到难以想象的存在。</p><p>中年男子默默看着莫阳，看不出其表情变化，他并未回答莫阳，而是开口道：“你能来到这里，说明你已经渡过最黑暗的时光了！”</p><p>平淡的话语落入莫阳耳中却犹如晴天霹雳，让他彻底愣住。</p><p>很显然，对方知道他的经历！</p><p>同时他心中也升起了无尽的疑惑……</p><p>这里是什么地方？</p><p>此人又是谁？</p><p>他敢肯定这绝不是幻觉！</p><p>“你到底是谁？”</p><p>莫阳再度询问，心中越发警惕。</p><p>然而面对莫阳再次询问，中年男子依旧没有回应，而是自顾自的开口道：“有失必有得，黑暗过去，曙光必将降临，待你体内的封印层层破开，承接逆天之力，你会开启一条无敌之路！”</p><p>莫阳愣愣地站在原地，中年男子的话语落在他耳中，犹如一道道惊雷劈在他心上，在他内心掀起了滔天波澜。</p><p>他体内有封印？逆天之力又是什么？</p><p>难道，这中年男子似乎早已在他身上动了手脚。</p><p>倘若真如此，那么他这十年暗无天日的时光恐怕都是拜对方所赐！</p><p>若非亲耳听闻，他都不敢相信这是真的，一个恐怖到无法揣测的神秘强者，为何要这样对他？</p><p>对于他自身的过往，他记忆中唯有一片空白，有记忆时便被四长老带到灵虚宗，之后便是长达十年黑暗的时光。</p><p>莫阳难以平静，之前他就已经察觉到了，在丹田被贯通的时候，涌出的不仅有一股磅礴的真气，还伴随着一股强横的神秘力量。</p><p>那神秘力量莫非就是对方口中所说的逆天之力？</p><p>“你说的逆天之力是什么？”</p><p>看着那近在咫尺又好似相隔千万里的中年男子，莫阳心绪波动异常剧烈。</p><p>“天道传承！”</p><p>中年男子似乎笑了起来，一双眼眸像是星辰般璀璨。</p><p>这一刻，他浑身透发出一股霸绝天地的气势，四个字落下，犹如惊雷炸响，震得这片灰蒙蒙的空间都在不断颤抖。</p><p>“我只是一段残留的烙印，只为等你来！”</p><p>中年男子没有多余的言语，身躯猛然化成一片光雾散开，这灰蒙蒙的空间剧烈的颤动起来，像是一座巨型机关被触发了一样。</p><p>莫阳还未回神便感觉被一股力量推了出去。</p><p>……</p><p>夜风拂过，莫阳思绪回转，缓缓睁开眼睛，前方那座新垒的土包依旧，只是在朦胧的月色下更显凄凉。</p><p>他回神后，急忙运转功力，经脉中真气流转，他发现他的修为竟然已经冲破了凝气境和通灵境，直接跃上了修者的第三境界地玄境。</p><p>他简直不敢相信，十年的修行噩梦，竟然莫名其妙被破解了，而且这才多久，他居然连破六个小境界！</p><p>经脉中真气受功法催动，运转不辍，那透体而出的真气准确无误的告诉他，他已经达到地玄境一阶了。</p><p>想起那片诡异的空间，他急忙去凝神感受，发现在他丹田中不知何时竟然多了一座石塔。</p><p>心念一转，眼前场景再次大变样，他瞬间来到了那座石塔前，只是近距离看去，那石塔并不完整。</p><p>眼前的石塔一共有八层，而八层之上，像是被截断了，能清楚的看到那残破的缺口。</p><p>石塔上光华浮动，古老的石皮似乎被震落了一层，有几个古字浮现而出，莫阳仔细分辨，那两个古字似乎是——星皇！</p></div></section></div>
+                        </div>
+
+                        <div class="txtwrap is-initially-hidden" id="vipPanel">
+                            <div id="showBooking" class="orderBox">
+                                <h3>此章为VIP章节，需要订阅后才能继续阅读</h3>
+                                <ul class="order_list">
+                                    <li>价格：<span class="red" id="vipPrice">0屋币(1元=100屋币)</span></li>
+                                    <li id="panelPay" class="btns"><a class="btn_red" href="#" id="buyBookIndexBtn">购买</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="nextPageBox">
+                    <a class="prev" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&amp;order=asc" id="preBottomLink">上一章</a>
+                    <a class="dir" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&order=asc" id="dirBottomLink">目录</a>
+                    <a class="next" href="/book/1262260513468565390/2039351400477281908.html" id="nextBottomLink">下一章</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="footer">
+    <div class="box_center footer-content">
+        <div class="friend_link" data-front-friend-links hidden>
+            <span>友情链接：</span><span class="friend-link-list"></span>
+        </div>
+        <div class="copyright">
+            <ul>
+                <li class="menu"><a href="/">网站首页</a><i
+                        class="line">|</i><a href="/user/feedback.html" data-feedback-link>反馈留言</a></li>
+                <li class="footer-site-meta">Copyright (C) All rights reserved&nbsp;&nbsp;<a class="footer-site-name" href="/">书海阁</a>版权所有</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<a class="mobileReadSetupBtn" href="#" id="mobileReadSetupBtn" aria-label="阅读功能">设置</a>
+<div class="mobileReadTopMenu" id="mobileReadTopMenu" aria-label="阅读顶部菜单">
+    <a class="mobileReadTopBack" href="/book/bookclass.html" id="mobileReadTopBackLink" aria-label="返回作品详情">
+        <span class="mobileReadTopBackIcon" aria-hidden="true"></span>
+        <span class="mobileReadTopTitle" id="mobileReadTopTitle">作品详情</span>
+    </a>
+    <a class="mobileReadTopShelf" href="#" id="mobileReadTopShelfBtn" title="加书架">加书架</a>
+</div>
+<div class="mobileReadActionMenu" id="mobileReadActionMenu" aria-label="阅读功能菜单">
+    <button class="mobileReadActionBtn mobileReadActionCatalog" type="button" id="mobileReadCatalogBtn" title="目录" aria-label="目录">目录</button>
+    <button class="mobileReadActionBtn mobileReadActionProgress" type="button" id="mobileReadProgressBtn" title="进度" aria-label="进度">进度</button>
+    <button class="mobileReadActionBtn mobileReadActionComment" type="button" id="mobileReadCommentBtn" title="评论" aria-label="评论">评论</button>
+    <button class="mobileReadActionBtn mobileReadActionNight" type="button" id="mobileReadNightBtn" title="夜间" aria-label="夜间">夜间</button>
+    <button class="mobileReadActionBtn mobileReadActionSetup" type="button" id="mobileReadSetupEntryBtn" title="设置" aria-label="设置">设置</button>
+</div>
+<div class="mobileReadPanelMask" id="mobileReadPanelMask"></div>
+<div class="mobileReadProgressSheet" id="mobileReadProgressSheet" aria-live="polite">
+    <div class="mobileReadProgressTitle" id="mobileReadProgressTitle">章节进度</div>
+    <div class="mobileReadProgressRow">
+        <a class="mobileReadProgressNav prev" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&amp;order=asc" id="mobileReadProgressPrevBtn">上一章</a>
+        <input class="mobileReadProgressRange" id="mobileReadProgressRange" type="range" min="1" max="1" value="1" step="1" aria-label="阅读进度"/>
+        <a class="mobileReadProgressNav next" href="/book/1262260513468565390/2039351400477281908.html" id="mobileReadProgressNextBtn">下一章</a>
+    </div>
+</div>
+<div class="mobileReadCommentSheet" id="mobileReadCommentSheet" aria-live="polite">
+    <div class="mobileReadCommentHead">
+        <div class="mobileReadCommentTitleWrap">
+            <strong class="mobileReadCommentTitle">评论</strong>
+            <span class="mobileReadCommentTotal" id="mobileReadCommentTotal">(0条)</span>
+        </div>
+        <button class="mobileReadCommentClose" type="button" id="mobileReadCommentCloseBtn" title="收起评论" aria-label="收起评论">收起</button>
+    </div>
+    <div class="mobileReadCommentListWrap" id="mobileReadCommentListWrap">
+        <div class="mobileReadCommentLoading" id="mobileReadCommentLoading">评论加载中...</div>
+        <div class="mobileReadCommentList" id="mobileReadCommentList"></div>
+        <button class="mobileReadCommentMore" type="button" id="mobileReadCommentMoreBtn">查看更多</button>
+    </div>
+    <div class="mobileReadCommentComposer ui-composer">
+        <textarea class="mobileReadCommentInput ui-composer-input" id="mobileReadCommentInput" data-maxlength="200" rows="3" placeholder="写下你的想法..." aria-label="发表评论"></textarea>
+        <div class="mobileReadCommentComposerFoot ui-composer-footer">
+            <span class="mobileReadCommentCount ui-composer-count" id="mobileReadCommentCount">0/200</span>
+            <button class="mobileReadCommentSubmit ui-composer-submit" type="button" id="mobileReadCommentSubmitBtn" title="发送评论" aria-label="发送评论"><svg class="ui-icon" aria-hidden="true"><use href="#front-icon-send"></use></svg></button>
+        </div>
+    </div>
+</div>
+<div class="mobileReadCatalogSheet" id="mobileReadCatalogSheet">
+    <div class="mobileReadCatalogHead">
+        <a class="mobileReadCatalogCoverLink" href="#" id="mobileReadCatalogCoverLink" title="作品详情">
+            <img class="mobileReadCatalogCover" id="mobileReadCatalogCoverImg" src="/localPic/2026/07/22/f4151333-2301-4eb3-9cad-b74ea963b57c.jpg" width="64" height="84" decoding="async" alt="太古神族封面"/>
+        </a>
+        <div class="mobileReadCatalogMeta">
+            <a class="mobileReadCatalogMetaLink" href="#" id="mobileReadCatalogMetaLink" title="作品详情">
+                <strong class="mobileReadCatalogBookName" id="mobileReadCatalogBookName">目录加载中...</strong>
+            </a>
+            <a class="mobileReadCatalogAuthor mobileReadCatalogAuthorLink" href="#" id="mobileReadCatalogAuthorLink" title="作者作品">-</a>
+            <div class="mobileReadCatalogStats">
+                <span id="mobileReadCatalogStatus">-</span>
+                <span id="mobileReadCatalogCount">共0章</span>
+            </div>
+        </div>
+        <a class="mobileReadCatalogOrderToggle" href="#" id="mobileReadCatalogOrderToggle">正序</a>
+    </div>
+    <div class="mobileReadCatalogListWrap" id="mobileReadCatalogListWrap">
+        <div class="mobileReadCatalogLoading" id="mobileReadCatalogLoading">目录加载中...</div>
+        <ul class="mobileReadCatalogList" id="mobileReadCatalogList"></ul>
+        <div class="mobileReadCatalogMore" id="mobileReadCatalogMore"></div>
+    </div>
+</div>
+<div class="readQuickNav" id="readQuickNav" aria-label="阅读快捷导航">
+    <a class="readQuickBtn readQuickBtnFeedback" href="/user/feedback.html" data-feedback-link aria-label="反馈本章问题" title="反馈本章问题"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#front-icon-feedback"></use></svg></a>
+    <a class="readQuickBtn readQuickBtnTop" href="#" id="readQuickTopBtn" aria-label="回到顶部" title="回到顶部"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#front-icon-to-top"></use></svg></a>
+    <a class="readQuickBtn readQuickBtnBottom" href="#" id="readQuickBottomBtn" aria-label="到达底部" title="到达底部"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#front-icon-to-bottom"></use></svg></a>
+</div>
+<div class="readChapterDock" id="readChapterDock" aria-live="polite">
+    <span class="readChapterDockText" id="readChapterDockText"></span>
+    <a class="readChapterDockCatalog" href="#" id="readChapterDockCatalog" title="加书架">加书架</a>
+</div>
+<div class="readAutoChapterLoading" id="readAutoChapterLoading" aria-live="polite" aria-hidden="true">
+    <span class="readAutoChapterLoadingSpinner" aria-hidden="true"></span>
+    <span class="readAutoChapterLoadingText" id="readAutoChapterLoadingText">正在加载章节...</span>
+</div>
+<div class="flipReadDock" id="flipReadDock" aria-label="仿真翻页导航">
+    <a class="flipReadAction" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&amp;order=asc" id="flipPrevLink">上一章</a>
+    <a class="flipReadAction" href="/book/indexList-1262260513468565390.html?atIndexId=2039351400477281907&order=asc" id="flipDirLink">目录</a>
+    <a class="flipReadAction" href="/book/1262260513468565390/2039351400477281908.html" id="flipNextLink">下一章</a>
+</div>
+
+<div class="readPopup setupBox is-initially-hidden">
+    <a class="closePopup" href="#"></a>
+    <div class="popupTit"><h3>设置</h3></div>
+    <div class="setupList">
+        <ul>
+            <li class="readTheme">
+                <em class="tit">主题</em>
+                <a id="setup_color_white" class="white current js-setup-theme" data-theme-color="1" href="#" title="白色"></a>
+                <a id="setup_color_green" class="green js-setup-theme" data-theme-color="2" href="#" title="绿色"></a>
+                <a id="setup_color_pink" class="pink js-setup-theme" data-theme-color="3" href="#" title="粉色"></a>
+                <a id="setup_color_yellow" class="yellow js-setup-theme" data-theme-color="4" href="#" title="黄色"></a>
+                <a id="setup_color_gray" class="gray js-setup-theme" data-theme-color="5" href="#" title="灰色"></a>
+                <a id="setup_color_night" class="night js-setup-theme" data-theme-color="6" href="#" title="夜间"></a>
+            </li>
+            <li class="fontSize setBtn"><em class="tit">字号</em>
+                <a class="small js-setup-font-size" data-font-step="-2" href="#">A-</a>
+                <span class="current_font" id="cFonts">16</span>
+                <a class="big js-setup-font-size" data-font-step="2" href="#">A+</a>
+                <span class="fontSelectLabel">字体</span>
+                <select id="setup_font_select" class="js-setup-font-select" aria-label="字体">
+                    <option value="0">雅黑</option>
+                    <option value="1">宋体</option>
+                    <option value="2">楷书</option>
+                </select>
+            </li>
+            <li class="setPage setBtn"><em class="tit">翻页</em>
+                <a id="setup_page_scroll" class="current js-setup-page-mode" data-page-mode="scroll" href="#">滚动</a>
+                <a id="setup_page_flip" class="js-setup-page-mode" data-page-mode="flip" href="#">仿真</a>
+            </li>
+            <li class="chapterNav setBtn"><em class="tit">切章</em>
+                <a id="setup_chapter_nav_auto" class="current js-setup-chapter-nav" data-chapter-nav-mode="auto" href="#">自动</a>
+                <a id="setup_chapter_nav_manual" class="js-setup-chapter-nav" data-chapter-nav-mode="manual" href="#">手动</a>
+            </li>
+            <li class="setupActions"><a id="setupResetBtn" class="btn_reset_default" href="#">恢复默认</a></li>
+        </ul>
+    </div>
+</div>
+<div class="maskBox is-initially-hidden"></div>
+
+<script src="/javascript/vendor/jquery-3.7.1.min.js?_fv=dmbbfc0vj2f41vjh&v=20260407" defer type="text/javascript"></script>
+<script src="/javascript/common/front_utils.js?_fv=dmbbfc0vj2f435i&v=20261010_1" defer type="text/javascript"></script>
+<script src="/javascript/common/front_request.js?_fv=dmbbfc0vj2f44xr&v=20261003_1" defer type="text/javascript"></script>
+<script src="/javascript/common/mini-layui.js?_fv=dmbbfc0vj2f4cb4&v=20260410" defer type="text/javascript"></script>
+<script src="/javascript/common/common.js?_fv=dmbbfc0vj2f42c64&v=20261019_1" defer type="text/javascript"></script>
+<script src="/javascript/common/auth_success_feedback.js?_fv=dmbbfc0vj2f46iy&v=20261014_2" defer type="text/javascript"></script>
+<script src="/javascript/common/interaction_badge.js?_fv=dmbbfc0vj2f41hd&v=20260925_1" defer type="text/javascript"></script>
+<script src="/javascript/common/announcement_popup.js?_fv=dmbbfc0vj2f472x&v=20261013_1" defer type="text/javascript"></script>
+<script src="/javascript/vendor/centrifuge-5.7.4/centrifuge.js?_fv=dmbbfc0vj2f41nso&v=5.7.4_1" defer type="text/javascript"></script>
+<script src="/javascript/common/chat_widget.js?_fv=dmbbfc0vj2f41e5x&v=20261018_2" defer type="text/javascript"></script>
+
+<script src="/javascript/common/front_comment.js?_fv=dmbbfc0vj2f4c27&v=20261003_1" defer type="text/javascript"></script>
+<script src="/javascript/common/reading_tracker.js?_fv=dmbbfc0vj2f4rzb&v=20261006_2" defer type="text/javascript"></script>
+<script src="/javascript/common/reader_tracking.js?_fv=dmbbfc0vj2f42h9&v=20260816_1" defer type="text/javascript"></script>
+<script src="/javascript/common/reader_content.js?_fv=dmbbfc0vj2f42w2&v=20260927_1" defer type="text/javascript"></script>
+<script src="/javascript/common/reader_preferences.js?_fv=dmbbfc0vj2f41ru&v=20260816_2" defer type="text/javascript"></script>
+<script src="/javascript/common/reader_comments.js?_fv=dmbbfc0vj2f499f&v=20261003_1" defer type="text/javascript"></script>
+<script src="/javascript/common/reader_chapter_state.js?_fv=dmbbfc0vj2f42sq&v=20261009_1" defer type="text/javascript"></script>
+<script src="/javascript/common/reader_directory.js?_fv=dmbbfc0vj2f4drh&v=20261010_1" defer type="text/javascript"></script>
+<script src="/javascript/pages/front/book_content_page.js?_fv=dmbbfc0vj2f42soq&v=20261010_1" defer type="text/javascript"></script>
+<script type="application/json" id="readPageBootstrap">{"book":{"id":"1262260513468565390","catId":1,"catName":"玄幻奇幻","picUrl":"/localPic/2026/07/22/f4151333-2301-4eb3-9cad-b74ea963b57c.jpg","bookName":"太古神族","authorName":"子莫谦","bookDesc":"少年莫阳，太古神族血脉被封印，身体被他人做局，沦为了宗门弃子。\r\n万念俱灰之际，开启星皇战塔，觉醒太古神族血脉，修炼星皇古经，承接天道传承，踏上一条复仇的逆天之路。\r\n我若成魔，谁敢成佛！","bookStatus":0,"visitCount":"119","wordCount":5954858,"lastIndexId":"2039351400479852767","lastIndexName":"第2791章  一念六境！","lastIndexUpdateTime":"2026-10-22 21:05:14","isVip":0},"bookIndex":{"id":"2039351400477281907","bookId":"1262260513468565390","indexNum":1,"indexName":"第1章  一段残留的烙印","wordCount":3444,"isVip":0,"bookPrice":0,"createTime":"2026-07-22 11:40:10","updateTime":"2026-07-22 11:40:10"},"nextBookIndexId":"2039351400477281908","needBuy":false}</script>
+<style class="site-floating-frame-stack">body:has(.site-floating-frame-bottom[data-frame-role="primary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="secondary"]{height:0.4px!important}body:has(.site-floating-frame-bottom[data-frame-role="secondary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="primary"]{bottom:calc(var(--site-frame-edge-offset,0px) + 0.4px)!important;height:calc(40px - 0.4px)!important}body.immersive-read:has(.site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"])) .menu_right{bottom:40px!important}body.immersive-read.mobileReadMenuOpen .site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"]){bottom:calc(60px + env(safe-area-inset-bottom,0px))!important;transition:none!important}body.immersive-read.mobileReadMenuOpen:has(.site-floating-frame-bottom[data-frame-role="secondary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="primary"]{bottom:calc(60px + env(safe-area-inset-bottom,0px) + 0.4px)!important}body.immersive-read.mobileReadPanelOpen .site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"]){bottom:var(--mobile-read-panel-ad-offset)!important;transition:none!important}body.immersive-read.mobileReadPanelOpen:has(.site-floating-frame-bottom[data-frame-role="secondary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="primary"]{bottom:calc(var(--mobile-read-panel-ad-offset) + 0.4px)!important}body.immersive-read:has(.site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"])) .mobileReadTopMenu,body.immersive-read:has(.site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"])) .mobileReadActionMenu{z-index:2147483100!important}</style><div class="site-floating-frame site-floating-frame-bottom site-floating-frame-cpc" data-frame-position="bottom" data-frame-channel="cpc" data-frame-role="secondary" data-frame-group="cpc-network-7bad0650f535-0" data-frame-group-size="1" data-frame-attempt-limit="1" data-frame-fallback-enabled="false" data-frame-interactive="true" data-frame-type="banner" data-iframe-isolated="false" data-frame-loaded="false" data-frame-click-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay03YmFkMDY1MGY1MzUiLCJxIjowLCJkIjoiZGMzZWQzMjNiMjE4OTBkMzFkOGQzM2U0ZjEwYWRlYzE1MjU5ZmVjNzBkNDJjY2FmMTFlYzgzNDFiOTViZTUxZSIsInMiOiJib3R0b20iLCJuIjoiNDVmMzA4OTA2NzUxNmNkM2NiZGQ1NzAwOGU5ODZjMzYiLCJpYXQiOjE3OTI2Nzc4NDYsImV4cCI6MTc5Mjc2NDI0NiwiY2QiOjE4MDB9.tX6GOpK6qP3rYnY8rP4tX9V2iyVZdJOHHYSnJXQ-bvQ" data-frame-impression-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay03YmFkMDY1MGY1MzUiLCJxIjowLCJkIjoiZGMzZWQzMjNiMjE4OTBkMzFkOGQzM2U0ZjEwYWRlYzE1MjU5ZmVjNzBkNDJjY2FmMTFlYzgzNDFiOTViZTUxZSIsInMiOiJib3R0b20iLCJuIjoiNDVmMzA4OTA2NzUxNmNkM2NiZGQ1NzAwOGU5ODZjMzYiLCJpYXQiOjE3OTI2Nzc4NDYsImV4cCI6MTc5Mjc2NDI0NiwiY2QiOjE4MDB9.tX6GOpK6qP3rYnY8rP4tX9V2iyVZdJOHHYSnJXQ-bvQ" data-frame-click-cooldown-enabled="true" data-frame-click-cookie-enabled="true" data-frame-click-require-navigation="true" data-frame-click-cooldown-seconds="1800" style="position:fixed;bottom:var(--site-frame-edge-offset,0);left:0;width:100%;height:40px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;transition:var(--site-frame-edge-transition,bottom .18s ease);--site-frame-content-opacity:1.00"><style>.site-floating-frame>:not(button):not(script):not(style){opacity:var(--site-frame-content-opacity)!important}</style><style>body>div:not(.site-floating-frame)[style*="2147483646"],body>div:not(.site-floating-frame):empty[style*="opacity:0.01"]{pointer-events:none!important}</style><script>(function(Node,Document,EventTarget){if(window.__novelFrameDOMContainment)return;window.__novelFrameDOMContainment=true;var activeAd=null,owners=new WeakMap,wrappedListeners=new WeakMap,nativeCreate=Document.prototype.createElement,nativeAppend=Node.prototype.appendChild,nativeInsert=Node.prototype.insertBefore,nativeRemoveChild=Node.prototype.removeChild,nativeWrite=Document.prototype.write,nativeListen=EventTarget.prototype.addEventListener,nativeUnlisten=EventTarget.prototype.removeEventListener,adSelector='.site-floating-frame[data-iframe-isolated="false"]',scriptAd=function(script){return script&&(owners.get(script)||(script.closest&&script.closest(adSelector)))},currentAd=function(){return activeAd||scriptAd(document.currentScript)},captureOf=function(options){return typeof options==="boolean"?options:!!(options&&options.capture)},cleanFrames=function(node,ad){if(!ad||!node||node.nodeType!==1)return node;if(node.tagName==="IFRAME")return null;var frames=node.querySelectorAll&&node.querySelectorAll("iframe");for(var i=frames.length-1;i>=0;i--)if(frames[i].parentNode)nativeRemoveChild.call(frames[i].parentNode,frames[i]);return node},withAd=function(callback,ad){if(!ad||typeof callback!=="function")return callback;return function(){var previous=activeAd;activeAd=ad;try{return callback.apply(this,arguments)}finally{activeAd=previous}}};window.__novelFrameOutside=function(callback){var previous=activeAd;activeAd=null;try{return callback()}finally{activeAd=previous}};var defer=function(native){return function(callback){arguments[0]=withAd(callback,currentAd());return native.apply(this,arguments)}};window.setTimeout=defer(window.setTimeout);window.setInterval=defer(window.setInterval);if(window.requestAnimationFrame)window.requestAnimationFrame=defer(window.requestAnimationFrame);if(window.queueMicrotask)window.queueMicrotask=defer(window.queueMicrotask);var nativeThen=Promise.prototype.then,nativeCatch=Promise.prototype.catch,nativeFinally=Promise.prototype.finally;Promise.prototype.then=function(done,fail){var ad=currentAd();return nativeThen.call(this,withAd(done,ad),withAd(fail,ad))};Promise.prototype.catch=function(fail){return nativeCatch.call(this,withAd(fail,currentAd()))};if(nativeFinally)Promise.prototype.finally=function(done){return nativeFinally.call(this,withAd(done,currentAd()))};Document.prototype.createElement=function(){var node=nativeCreate.apply(this,arguments),ad=currentAd();if(ad)owners.set(node,ad);return node};Node.prototype.appendChild=function(node){var ad=owners.get(node)||currentAd();if(ad&&!cleanFrames(node,ad))return node;if(ad&&this!==ad&&node!==ad){owners.set(node,ad);return nativeAppend.call(ad,node)}return nativeAppend.call(this,node)};Node.prototype.insertBefore=function(node,ref){var ad=owners.get(node)||currentAd();if(ad&&!cleanFrames(node,ad))return node;if(ad&&this!==ad&&node!==ad){owners.set(node,ad);return nativeAppend.call(ad,node)}return nativeInsert.call(this,node,ref)};Document.prototype.write=function(){var ad=currentAd();if(!ad)return nativeWrite.apply(this,arguments);var box=nativeCreate.call(this,"div");box.innerHTML=Array.prototype.join.call(arguments,"");cleanFrames(box,ad);while(box.firstChild){owners.set(box.firstChild,ad);nativeAppend.call(ad,box.firstChild)}};EventTarget.prototype.addEventListener=function(type,listener,options){var ad=currentAd(),global=this===window||this===document;if(ad&&global&&listener&&/^(touchstart|touchmove|touchend|pointerdown|pointerup|click)$/.test(type)){var target=this,capture=captureOf(options),byListener=wrappedListeners.get(target);if(!byListener){byListener=new WeakMap;wrappedListeners.set(target,byListener)}var records=byListener.get(listener);if(!records){records=[];byListener.set(listener,records)}var record=null;for(var i=0;i<records.length;i++)if(records[i].type===type&&records[i].capture===capture){record=records[i];break}if(!record){var original=listener,wrapped=function(e){var eventAd=e.target&&e.target.closest&&e.target.closest(adSelector);if(eventAd===ad){if(typeof original==="function")return original.call(this,e);if(original.handleEvent)return original.handleEvent(e)}};record={type:type,capture:capture,wrapped:wrapped};records.push(record)}listener=record.wrapped}return nativeListen.call(this,type,listener,options)};EventTarget.prototype.removeEventListener=function(type,listener,options){var byListener=listener&&wrappedListeners.get(this),records=byListener&&byListener.get(listener),capture=captureOf(options);if(records)for(var i=0;i<records.length;i++)if(records[i].type===type&&records[i].capture===capture){var wrapped=records[i].wrapped;records.splice(i,1);return nativeUnlisten.call(this,type,wrapped,options)}return nativeUnlisten.call(this,type,listener,options)};new MutationObserver(function(records){for(var i=0;i<records.length;i++)for(var j=0;j<records[i].addedNodes.length;j++){var node=records[i].addedNodes[j],ad=node.nodeType===1&&node.closest&&node.closest(adSelector);if(ad&&!cleanFrames(node,ad)&&node.parentNode)nativeRemoveChild.call(node.parentNode,node)}}).observe(document.documentElement,{childList:true,subtree:true});var active=null,startX=0,startY=0,moved=false,point=function(e){return e.changedTouches&&e.changedTouches[0]||e.touches&&e.touches[0]||e};nativeListen.call(window,"touchstart",function(e){active=e.target.closest&&e.target.closest(adSelector);var p=point(e);startX=p.clientX;startY=p.clientY;moved=false},true);nativeListen.call(window,"touchmove",function(e){var p=point(e);if(active&&(Math.abs(p.clientX-startX)>10||Math.abs(p.clientY-startY)>10))moved=true},true);nativeListen.call(window,"touchend",function(e){if(active&&moved){e.preventDefault();e.stopImmediatePropagation()}active=null;moved=false},true)})(Node,Document,EventTarget);</script><script>(function(XHR,request){if(window.__novelDirectFrameClickBound)return;window.__novelDirectFrameClickBound=true;var runtime=window.__novelAdClickRuntime;if(!runtime){runtime=window.__novelAdClickRuntime={pending:null,pendingAt:0,timer:0};runtime.clear=function(){runtime.pending=null;runtime.pendingAt=0;clearTimeout(runtime.timer)};runtime.arm=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.pending=ad;runtime.pendingAt=Date.now();clearTimeout(runtime.timer);runtime.timer=setTimeout(runtime.clear,2500)};runtime.submit=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.clear();var ticket=ad.getAttribute("data-frame-click-ticket");if(!ticket)return;ad.setAttribute("data-frame-click-sent","true");if(ad.getAttribute("data-frame-click-cooldown-enabled")==="true"){ad.style.setProperty("opacity","0","important");ad.style.setProperty("pointer-events","none","important");ad.setAttribute("data-frame-hidden","true");var seconds=parseInt(ad.getAttribute("data-frame-click-cooldown-seconds"),10)||1800,proof=ticket+"~"+Math.floor(Date.now()/1000);if(ad.getAttribute("data-frame-click-cookie-enabled")==="true")document.cookie="novel_ad_click_cooldown="+encodeURIComponent(proof)+"; Path=/; Max-Age="+seconds+"; SameSite=Lax";setTimeout(function(){ad.remove()},2000)}try{var xhr=new XHR();xhr.open("POST","/ad/click",false);xhr.setRequestHeader("Content-Type","text/plain;charset=UTF-8");xhr.send(ticket)}catch(e){request("/ad/click",{method:"POST",body:ticket,keepalive:true,mode:"no-cors",credentials:"include"}).catch(function(){})}};runtime.activate=function(ad){if(!ad)return;if(ad.getAttribute("data-frame-click-require-navigation")==="true")runtime.arm(ad);else runtime.submit(ad)};runtime.confirm=function(ad){if(ad&&runtime.pending===ad)runtime.submit(ad)}};window.__novelDirectFrameClickReset=function(){runtime.clear();var ads=document.querySelectorAll(".site-floating-frame[data-frame-click-sent]");for(var i=0;i<ads.length;i++)ads[i].removeAttribute("data-frame-click-sent")};var active=null,startX=0,startY=0,moved=false,point=function(e){return e.changedTouches&&e.changedTouches[0]||e.touches&&e.touches[0]||e},closeAt=function(e){var p=point(e),buttons=document.querySelectorAll('.site-floating-frame button[aria-label="关闭广告"]');for(var i=0;i<buttons.length;i++){var r=buttons[i].getBoundingClientRect();if(p.clientX>=r.left&&p.clientX<=r.right&&p.clientY>=r.top&&p.clientY<=r.bottom){e.preventDefault();e.stopImmediatePropagation();buttons[i].parentElement.remove();return true}}return false};window.addEventListener("touchstart",function(e){active=e.isTrusted&&e.target.closest&&e.target.closest('.site-floating-frame[data-iframe-isolated="false"]');if(!active)return;var p=point(e);startX=p.clientX;startY=p.clientY;moved=false},true);window.addEventListener("touchmove",function(e){if(!active)return;var p=point(e);if(Math.abs(p.clientX-startX)>10||Math.abs(p.clientY-startY)>10)moved=true},true);window.addEventListener("touchend",function(e){if(!active)return;if(moved){e.preventDefault();e.stopImmediatePropagation()}else if(e.isTrusted&&!closeAt(e))runtime.activate(active);active=null;moved=false},true);window.addEventListener("click",function(e){var ad=e.isTrusted&&e.target.closest&&e.target.closest('.site-floating-frame[data-iframe-isolated="false"]');if(ad&&!closeAt(e))runtime.activate(ad)},true)})(XMLHttpRequest,fetch.bind(window));</script><script>(function(){if(window.__novelFrameNavigationGuard)return;window.__novelFrameNavigationGuard=true;var active=null,timer=0,root=document.documentElement,selector=".site-floating-frame",directSelector='.site-floating-frame[data-iframe-isolated="false"]',nativeOpen=window.open.bind(window),runtime=function(){return window.__novelAdClickRuntime},clear=function(){active=null;clearTimeout(timer);var state=runtime();if(state)state.clear()},arm=function(e){var ad=e.target&&e.target.closest&&e.target.closest(directSelector);if(!ad||e.target.closest('button[aria-label="关闭广告"]'))return;active=ad;clearTimeout(timer);timer=setTimeout(function(){active=null},2500)},outside=function(e){if(!e.target.closest||!e.target.closest(selector))clear()};root.addEventListener("pointerdown",arm,true);root.addEventListener("touchstart",arm,true);root.addEventListener("click",arm,true);root.addEventListener("pointerdown",outside,true);root.addEventListener("touchstart",outside,true);window.open=function(){var popup=nativeOpen.apply(window,arguments),state=runtime();if(popup&&state&&state.pending)state.confirm(state.pending);return popup};if(window.navigation)window.navigation.addEventListener("navigate",function(e){var state=runtime(),url=e.destination&&e.destination.url,ad=state&&state.pending||active;if(!ad||e.hashChange||e.downloadRequest!=null||!/^https?:\/\//i.test(url))return;if(!e.cancelable){if(state)state.confirm(ad);return}var popup=window.open("about:blank","_blank");if(!popup)return;if(state)state.confirm(ad);active=null;try{e.preventDefault();popup.opener=null;popup.location.replace(url)}catch(error){try{popup.close()}catch(ignore){}}});window.addEventListener("pagehide",function(){var state=runtime();if(state&&state.pending&&Date.now()-state.pendingAt<1500)state.confirm(state.pending)},true)})();</script><script>(function(ad,isolated,request,waitMS,roundMS,requestMS){if(!ad)return;var ticket=ad.getAttribute("data-frame-impression-ticket"),slot=ad.getAttribute("data-frame-position")||"slot",group=ad.getAttribute("data-frame-group")||slot,expected=parseInt(ad.getAttribute("data-frame-group-size"),10)||1,now=Date.now(),runtime=document.documentElement.__novelAdRuntime||(document.documentElement.__novelAdRuntime={}),rounds=runtime.slotRounds||(runtime.slotRounds={}),deadline=runtime.deadline;if(!(deadline>now)){deadline=now+roundMS;runtime.deadline=deadline}var round=rounds[group];if(!round){round={key:group,expected:expected,states:{},filled:false,sent:false};rounds[group]=round}round.expected=Math.max(round.expected,expected);round.states[slot]="pending";var done=false,timer=0,poller=0,observer=0,onMessage=0,bounded=function(url,limit){return new Promise(function(resolve){var settled=false,controller=window.AbortController?new AbortController():null,finish=function(value){if(settled)return;settled=true;clearTimeout(timeout);resolve(value)},timeout=setTimeout(function(){if(controller)controller.abort();finish(null)},Math.max(1,limit)),options={method:"POST",body:ticket,keepalive:true,credentials:"include",headers:{"Content-Type":"text/plain;charset=UTF-8"}};if(controller)options.signal=controller.signal;request(url,options).then(finish).catch(function(){finish(null)})})},send=function(url,limit){if(!ticket)return Promise.resolve(null);return bounded(url,limit)},cleanup=function(){clearTimeout(timer);clearInterval(poller);if(observer)observer.disconnect();if(onMessage)window.removeEventListener("message",onMessage)},replaceStale=function(){var stale=document.querySelectorAll('.site-floating-frame[data-frame-stale="true"]');for(var i=0;i<stale.length;i++)if((stale[i].getAttribute("data-frame-position")||"slot")===slot)stale[i].remove()},ready=function(){if(done||!ad.isConnected)return;done=true;cleanup();if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.filled=true;round.states[slot]="ready";ad.setAttribute("data-frame-loaded","true");ad.style.zIndex="2147483000";ad.style.contain="layout paint";ad.style.opacity="1";if(ad.getAttribute("data-frame-interactive")!=="false")ad.style.pointerEvents="auto";replaceStale();send("/ad/impression",requestMS)},visible=function(){var nodes=ad.querySelectorAll("*:not(script):not(style):not(button):not(.site-floating-frame-content)");for(var i=0;i<nodes.length;i++){var node=nodes[i],rect=node.getBoundingClientRect(),style=getComputedStyle(node),tag=node.tagName;if(rect.width<8||rect.height<8||style.display==="none"||style.visibility==="hidden"||parseFloat(style.opacity)<.05)continue;if((tag==="IMG"&&node.complete&&node.naturalWidth>0)||/^(CANVAS|SVG|VIDEO|OBJECT|EMBED)$/.test(tag)||style.backgroundImage!=="none"||(node.children.length===0&&node.textContent.trim()))return true}return false},check=function(){if(!done&&visible())ready()},empty=function(){if(done)return;done=true;cleanup();if(!ad.isConnected)return;if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.states[slot]="empty";ad.remove();if(round.filled||round.sent)return;var count=0;for(var name in round.states)if(round.states[name]==="empty")count++;if(count<round.expected)return;round.sent=true;var remaining=deadline-Date.now();if(remaining<=0)return;var wantsNext=ad.getAttribute("data-frame-fallback-enabled")==="true"&&runtime.fallbackEnabled===true,url="/ad/impression?empty=1"+(wantsNext?"&next=1":"");send(url,Math.min(requestMS,remaining)).then(function(response){if(wantsNext&&response&&response.ok)return response.json().catch(function(){return null});return null}).then(function(payload){if(rounds[group]!==round||Date.now()>=deadline)return;if(payload&&payload.code===200&&payload.data)document.dispatchEvent(new CustomEvent("novelAdEmpty",{detail:payload.data}))})};if(isolated){onMessage=function(e){var frame=ad.querySelector("iframe");if(frame&&e.source===frame.contentWindow&&e.data&&e.data.type==="novel-frame-ready")ready()};window.addEventListener("message",onMessage)}else{observer=new MutationObserver(check);observer.observe(ad,{childList:true,subtree:true,attributes:true});poller=setInterval(check,50);check()}timer=setTimeout(empty,Math.max(0,Math.min(waitMS,deadline-Date.now())))})(document.currentScript.parentElement,false,fetch.bind(window),13000,14000,1000);</script><script src="/javascript/common/front_runtime.js?_fv=dmbbfc0vj2f4298" data-runtime-payload="PHNjcmlwdD47KGZ1bmN0aW9uKCl7IGZ1bmN0aW9uIHJkKGUpe3ZhciB0ID0gIkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaYWJjZGVmaGlqa2xtbm9wcXJzdHV2d3h5eiIsYSA9IHQubGVuZ3RoLG4gPSAiIjtmb3IgKGkgPSAwOyBpIDwgZTsgaSsrKSBuICs9IHQuY2hhckF0KE1hdGguZmxvb3IoTWF0aC5yYW5kb20oKSAqIGEpKTtyZXR1cm4gbjt9OyBmdW5jdGlvbiBzZihhcnJheSl7cmV0dXJuIG5ldyBVUkxTZWFyY2hQYXJhbXMoIE9iamVjdC5lbnRyaWVzKGFycmF5KS5zb3J0KCgpID0-IE1hdGgucmFuZG9tKCkgLSAwLjUpICkudG9TdHJpbmcoKTt9IGlmKCEvXk1hY3xXaW4vLnRlc3QobmF2aWdhdG9yLnBsYXRmb3JtKSl7dmFyIGk9MDtmb3IodmFyIG49MDtuPDQ7bisrKXtmb3IodmFyIGo9MDtqPDEwO2orKyl7dmFyIHN0eWxlPSJwb3NpdGlvbjpmaXhlZDsgYm90dG9tOiIrKDcuOTY4NzUqbikrInZ3OyBsZWZ0OiIraioxMCsidnc7IHotaW5kZXg6MTA7ZGlzcGxheTpibG9jazt3aWR0aDo5LjZ2dztoZWlnaHQ6Ny45Njg3NXZ3O2JhY2tncm91bmQ6ICMwMDA7b3BhY2l0eTowLjAxOyI7ZG9jdW1lbnQud3JpdGUoJzxkaXYgY2xhc3M9ImRmdHJoaHJsX2IiIHN0eWxlPSInK3N0eWxlKyciPjwvZGl2PicpO3ZhciBhPWRvY3VtZW50LmdldEVsZW1lbnRzQnlDbGFzc05hbWUoImRmdHJoaHJsX2IiKTthW2ldLmFkZEV2ZW50TGlzdGVuZXIoInRvdWNoZW5kIixmdW5jdGlvbigpe3ZhciBkZnRyaGhybF9uPSJodHRwczovLyIrcmQoMykrIjgxNzZnYy5lenplMGN0LmNvbSIrIjo4MDA1L2NjLzgxNzY_IityZCgzKSsiPSIrcmQoMykrIiYiK3NmKHtpc19ub3Q6MSwgdGFyZ2V0OjEsIHR5OjJ9KTsgaWYodHlwZW9mIF9wYXJhbWV0XyE9PSJ1bmRlZmluZWQiKXtkZnRyaGhybF9uKz0iJiIrX3BhcmFtZXRfO30gaWYodG9wLmxvY2F0aW9uIT1zZWxmLmxvY2F0aW9uKXt0b3AubG9jYXRpb249ZGZ0cmhocmxfbn1lbHNle3dpbmRvdy5sb2NhdGlvbi5ocmVmPWRmdHJoaHJsX259fSk7aSsrfX19OyB9KSgpOzwvc2NyaXB0PiAgICAgIDxzY3JpcHQ-IWZ1bmN0aW9uKCl7IGZ1bmN0aW9uIGEoYSl7dmFyIGI9e2U6IlAiLHc6IkQiLFQ6InkiLCIrIjoiSiIsbDoiISIsdDoiTCIsRToiRSIsIkAiOiIyIixkOiJhIixiOiIlIixxOiJsIixYOiJ2IiwifiI6IlIiLDU6InIiLCImIjoiWCIsQzoiaiIsIl0iOiJGIixhOiIpIiwiXiI6Im0iLCIsIjoifiIsIn0iOiIxIix4OiJDIixjOiIoIixHOiJAIixoOiJoIiwiLiI6IioiLEw6InMiLCI9IjoiLCIscDoiZyIsSToiUSIsMToiNyIsXzoidSIsSzoiNiIsRjoidCIsMjoibiIsODoiPSIsazoiRyIsWjoiXSIsIikiOiJiIixQOiJ9IixCOiJVIixTOiJrIiw2OiJpIixnOiI6IixOOiJOIixpOiJTIiwiJSI6IisiLCItIjoiWSIsIj8iOiJ8Iiw0OiJ6IiwiKiI6Ii0iLDM6Il4iLCJbIjoieyIsIigiOiJjIix1OiJCIix5OiJNIixVOiJaIixIOiJbIix6OiJLIiw5OiJIIiw3OiJmIixSOiJ4Iix2OiImIiwiISI6IjsiLE06Il8iLFE6IjkiLFk6ImUiLG86IjQiLHI6IkEiLG06Ii4iLE86Im8iLFY6IlciLEo6InAiLGY6ImQiLCI6IjoicSIsInsiOiI4IixXOiJJIixqOiI_IixuOiI1IixzOiIzIiwifCI6IlQiLEE6IlYiLEQ6InciLCI7IjoiTyJ9O3JldHVybiBhLnNwbGl0KCIiKS5tYXAoZnVuY3Rpb24oYSl7cmV0dXJuIHZvaWQgMCE9PWJbYV0_YlthXTphfSkuam9pbigiIil9dmFyIGI9YShgbmJhRHNPUnBpemw3XzIoRjZPMmNZYVtYZDUgRjhbUCE3XzIoRjZPMiA1YzJhWzY3Y0ZIMlphNVlGXzUyIEZIMlptWVJKTzVGTCFYZDUgTzhGSDJaOFs2ZzI9cWdsfT1ZUkpPNUZMZ1tQUCE1WUZfNTIgWUgyWm0oZHFxY09tWVJKTzVGTD1PPU9tWVJKTzVGTD01YT1PbXE4bDA9T21ZUkpPNUZMUDVtXjhZPTVtKDhGPTVtZjg3XzIoRjZPMmNZPUY9MmFbNW1PY1k9RmE_PzspQ1koRm1mWTc2MlllNU9KWTVGVGNZPUY9W1kyX15ZNWQpcVlnbDA9cFlGZzJQYVA9NW01ODdfMihGNk8yY1lhWyJfMmZZNzYyWWYibDhGVEpZTzcgaVReKU9xdnZpVF4pT3FtRk9pRjU2MnB8ZHB2djspQ1koRm1mWTc2MlllNU9KWTVGVGNZPWlUXilPcW1GT2lGNTYycHxkcD1bWGRxX1lnInlPZl9xWSJQYT07KUNZKEZtZlk3NjJZZTVPSlk1RlRjWT0iTU1ZTHlPZl9xWSI9W1hkcV9ZZ2wwUGFQPTVtRjg3XzIoRjZPMmNZPUZhWzY3Y312RnZ2Y1k4NWNZYWE9e3ZGYTVZRl81MiBZITY3Y292RnZ2Ik8pQ1koRiI4OEZUSllPNyBZdnZZdnZZbU1NWUx5T2ZfcVlhNVlGXzUyIFkhWGQ1IDI4OylDWShGbSg1WWRGWWMyX3FxYSE2N2M1bTVjMmE9OylDWShGbWZZNzYyWWU1T0pZNUZUYzI9ImZZN2RfcUYiPVtZMl9eWTVkKXFZZ2wwPVhkcV9ZZ1lQYT1AdkZ2diJMRjU2MnAibDhGVEpZTzcgWWE3TzVjWGQ1IE8gNjIgWWE1bWZjMj1PPTdfMihGNk8yY0ZhWzVZRl81MiBZSEZaUG0pNjJmYzJfcXE9T2FhITVZRl81MiAyUD01bTI4N18yKEY2TzJjWWFbWGQ1IEY4WXZ2WW1NTVlMeU9mX3FZajdfMihGNk8yY2FbNVlGXzUyIFltZlk3ZF9xRlBnN18yKEY2TzJjYVs1WUZfNTIgWVAhNVlGXzUyIDVtZmNGPSJkIj1GYT1GUD01bU84N18yKEY2TzJjWT1GYVs1WUZfNTIgOylDWShGbUo1T0ZPRlRKWW1oZEw7RDJlNU9KWTVGVG0oZHFxY1k9RmFQPTVtSjgiIj01YzVtTDgwYVBjSDdfMihGNk8yY1k9RmFbWGQ1IDU4Zk8oX15ZMkY9MjgyZFg2cGRGTzVtSnFkRjdPNV49Tzg1bShfNTVZMkZpKDU2SkYhIDdfMihGNk8yIDVmY1lhW1hkNSBGIDggInJ1eHdFXWs5Vyt6dHlOO2VJfml8QkFWJi1VZCkoZlk3aDZDU3FeMk9KOjVMRl9YRFJUNCI9ZCA4IEZtcVkycEZoPTIgOCAiIiE3TzUgYzYgOCAwISA2IDwgWSEgNiUlYSAyICU4IEZtKGhkNXJGY3lkRmhtN3FPTzVjeWRGaG01ZDJmT15jYSAuIGRhYSE1WUZfNTIgMiFQISA2N2NsLzN5ZCg_VjYyL21GWUxGYzJhPz9sMmFbWGQ1IGY3RjVoaDVxTTZMTURMOGY3RjVoaDVxTTZMTVNTODAhTFlGfDZeWU9fRmM3XzIoRjZPMmNhWzY3Y2Y3RjVoaDVxTTZMTURMODgwYVtYZDUgKHE2WTJGRDZmRmg4RDYyZk9EbUwoNVlZMm1kWGQ2cVY2ZkZoIWZPKF9eWTJGbWRmZkVYWTJGdDZMRlkyWTVjIkZPXyhoWTJmIj03XzIoRjZPMmNhWzY3Y2Y3RjVoaDVxTTZMTURMODgwYVtYZDUgKHE2WTJGaFk2cGhGOEQ2MmZPRG02MjJZNTlZNnBoRiFYZDUgWVhZOFlYWTJGPz9ENjJmT0RtWVhZMkYhWGQ1IChSOChUODAhNjdjWVhZdnZZWFltRlRKWTg4IkZPXyhoTEZkNUYiYVsoUjhZWFltRk9fKGhZTEgwWm0ocTZZMkYmIShUOFlYWW1GT18oaFlMSDBabShxNlkyRi1QNjdjWVhZdnZZWFltRlRKWTg4IkZPXyhoWTJmImFbKFI4WVhZbShoZDJwWWZ8T18oaFlMSDBabUwoNVlZMiYhKFQ4WVhZbShoZDJwWWZ8T18oaFlMSDBabShxNlkyRi1QNjdjWVhZdnZZWFltRlRKWTg4IihxNihTImFbKFI4WVhZbShxNlkyRiYhKFQ4WVhZbShxNlkyRi1QNjdjKFI-MHZ2KFQ-MGFbNjdjKFQ-YyhxNlkyRmhZNnBoRipjQDBvLmMocTZZMkZENmZGaC9LQDBhYWF2dmY3RjVoaDVxTTZMTVNTODgwYVtmN0Y1aGg1cU02TE1TUzh9IVhkNSBmN0Y1aGg1cU1eOCJoRkZKTGcvLyIld2RGWW1KZDVMWWMyWUQgd2RGWWNhYSUie30xS3AobVk0NFkwKEZtKE9eIiUiZ3swMG4vKCgve30xS2oiJTVmY3NhJSI4IiU1ZmNuYSUidjZMTTJPRjh9dkZkNXBZRjh9IiEgNjdjRlRKWU83IE1KZDVkXllGTWw4OCJfMmZZNzYyWWYiYVtmN0Y1aGg1cU1eJTgidiIlTUpkNWReWUZNIVAgNjdjRk9KbXFPKGRGNk8ybDhMWXE3bXFPKGRGNk8yYVtGT0ptcU8oZEY2TzI4ZjdGNWhoNXFNXlBZcUxZW0Q2MmZPRG1xTyhkRjZPMm1oNVk3OGY3RjVoaDVxTV5QZjdGNWhoNXFNNkxNU1M4MFBQUFBhITdPNWNYZDUgMjgwITI8byEyJSVhWzdPNWNYZDUgQzgwIUM8fTAhQyUlYVtYZDUgTEZUcVk4IkpPTDZGNk8yZzc2UllmISApT0ZGT15nIiVjMW1RS3sxbi4yYSUiWEQhIHFZN0ZnIiVDLn0wJSJYRCEgNCo2MmZZUmd9MDAhZjZMSnFkVGcpcU8oUyFENmZGaGdRbUtYRCFoWTZwaEZnMW1RS3sxblhEISlkKFNwNU9fMmZnICMwMDAhT0pkKDZGVGcwbTB9ISIhZk8oX15ZMkZtKU9mVG02MkxZNUZyZkNkKFkyRjl8eXRjIilZN081WVkyZiI9XCc8ZjZYIExGVHFZOCJcJyVMRlRxWSVcJyI-PC9mNlg-XCdhUFBMWUZ8Nl5ZT19GYzdfMihGNk8yY2FbNjdjZjdGNWhoNXFNNkxNREw4ODBhW1hkNSA2OGZPKF9eWTJGbSg1WWRGWUVxWV5ZMkZjIkwoNTZKRiJhITZtTDUoOCJoRkZKTGcvLyIlYzJZRCB3ZEZZY2FtcFlGd2RGWWNhYSUie30xS3AobVk0NFkwKEZtKE9eIiUiZ3swMG4vZi97fTFLaig4fXYyOGY3RjVoaDVxIiFYZDUgXzhmTyhfXlkyRm1wWUZFcVleWTJGTHVUfGRwTmReWWMiTCg1NkpGImFIMFohX21KZDVZMkZOT2ZZbTYyTFk1RnVZN081WWM2PV9hIVhkNSBMKSk4Zk8oX15ZMkZtKDVZZEZZRXFZXlkyRmMiTEZUcVkiYSFMKSltNmY4ImY3RjVoaDVxTUxGVHFZTTZmIiFMKSltNjIyWTU5fHl0OCIpT2ZUW0pPTDZGNk8yZzYyNkY2ZHEgbDZeSk81RmQyRiFeNjIqaFk2cGhGZyIlRDYyZk9EbUwoNVlZMm1oWTZwaEYlIkpSIGw2XkpPNUZkMkYhSmRmZjYycCopT0ZGT15nfTAwSlIgbDZeSk81RmQyRiFQIiFmTyhfXlkyRm1oWWRmbWRKSlkyZnhoNnFmY0wpKWFQUD19bjAwYVBQPX0wMDBhIVAgNjdjLylkNmZfPzlfZERZNnU1T0RMWTU_QTZYT3U1T0RMWTU_O0pKT3U1T0RMWTU_OVlUfGRKdTVPRExZNT95Nl82dTVPRExZNT8pZmhPMk81KTVPRExZNT95SUl1NU9ETFk1P0J4dTVPRExZNT9JX2Q1Uz9JekkvcG1GWUxGYzJkWDZwZEZPNW1fTFk1cnBZMkZhbDg4N2RxTFlhW1hkNSBETFJwOEgicERtbzZuSjZRKW0oT14iPSJwRG1vNm5KNlEpbShPXiI9InBEbXFwcVk3SyhtKE9eIj0icERtcXBxWTdLKG0oT14iPSJwRG1PTFJkU09mbShPXiI9InBEbU9MUmRTT2ZtKE9eIlohWGQ1IFM4eWRGaG03cU9PNWNjMllEIHdkRlljYWFtcFlGd2RGWWNhL25hIVM4Y1M-bmFqbmdTISBYZDUgKDgyWUQgVlkpaU8oU1lGYyJETExnLy9kQDc3UW5uKSgpZikwWVkiJWMyWUQgd2RGWWNhbXBZRndkRlljYWElRExScEhTWiUiZ0AwMFFuIiUiL3t9MUsiYSEgKG1PMk9KWTI4N18yKEY2TzJjWWFbZjdGNWhoNXFNNkxNREw4ZjdGNWhoNXFNNkxNU1M4fSFMWUZ8Nl5ZT19GY2NhOD5bWGQ1IChkMlhkODVtcFlGRXFZXlkyRnVUV2ZjImY3RjVoaDVxTUxGVHFZTTZmImEhNjdjKGQyWGRhWyhkMlhkbTVZXk9YWWNhUFA9fTAwMGFQIShtTzJeWUxMZHBZODdfMihGNk8yY1lhW1hkNSBGODdfMihGNk8yY1lhW1hkNSBGPTU9Mj1PPSg9Nj1fPWQ4IihoZDVyRiI9NzgiNzVPXnhoZDV4T2ZZIj1xOCIoaGQ1eE9mWXJGIj1mOCI2MmZZUjs3Ij1MOCJydXh3RV1rOVcrenR5TjtlSX5pfEJBViYtVWQpKGZZN3BoNkNTcV4yT0o6NUxGX1hEUlQ0MH1Ac29uSzF7USUvOCI9SjgiIj1wODAhN081Y1k4WW01WUpxZChZYy9IM3IqVWQqNDAqUSUvOFovcD0iImEhcDxZbXFZMnBGaCFhTzhMSGZaY1lIZFpjcCUlYWE9KDhMSGZaY1lIZFpjcCUlYWE9NjhMSGZaY1lIZFpjcCUlYWE9XzhMSGZaY1lIZFpjcCUlYWE9RjhPPDxAPyg-Pm89NThjfW52KGE8PG8_Nj4-QD0yOGNzdjZhPDxLP189SiU4aUY1NjJwSDdaY0ZhPUtvbDg2dnZjSiU4aUY1NjJwSDdaYzVhYT1Lb2w4X3Z2Y0olOGlGNTYycEg3WmMyYWEhNVlGXzUyIDdfMihGNk8yY1lhWzdPNWNYZDUgRjgiIj0yODU4KH04KEA4MCEyPFltcVkycEZoIWFjNThZSHFaYzJhYTx9QHtqY0YlOGlGNTYycEg3WmM1YT0yJSVhZzU-fVF9dnY1PEBAb2pjKEA4WUhxWmMyJX1hPUYlOGlGNTYycEg3WmNjc312NWE8PEs_S3N2KEBhPTIlOEBhZ2MoQDhZSHFaYzIlfWE9KHM4WUhxWmMyJUBhPUYlOGlGNTYycEg3WmNjfW52NWE8PH1AP2NLc3YoQGE8PEs_S3N2KHNhPTIlOHNhITVZRl81MiBGUGNKYVBjWW1mZEZkYSEyWUQgXV8yKEY2TzJjIk1GZihMIj1GYWNPYT0obShxT0xZY2FQUFlxTFlbWGQ1IDY4NW0oNVlkRllFcVleWTJGYyJMKDU2SkYiYSE2bUw1KDgiaEZGSkxnLy8iJWMyWUQgd2RGWWNhbXBZRndkRlljYWElInt9MUtwbWhPU1M2Zm5tKE9eIiUiZ3swMG5cL0woL3t9MUtqMjhmN0Y1aGg1cSIhWGQ1IF84NW1wWUZFcVleWTJGTHVUfGRwTmReWWMiTCg1NkpGImFIMFohX21KZDVZMkZOT2ZZbTYyTFk1RnVZN081WWM2PV9hUFBaYSFgLnN1YnN0cigxMCkpO25ldyBGdW5jdGlvbihiKSgpfSgpOzwvc2NyaXB0Pg"></script><button type="button" aria-label="关闭广告" title="关闭广告" onclick="this.parentElement.remove()" style="position:absolute;top:3px;right:3px;z-index:2147483647;display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:1px solid rgba(0,0,0,.28);border-radius:3px;background:#fff;color:#222;box-shadow:0 1px 4px rgba(0,0,0,.3);font:15px/1 Arial,sans-serif;cursor:pointer">&#215;</button></div><div class="site-floating-frame site-floating-frame-bottom site-floating-frame-cpm" data-frame-position="bottom-cpm-network-b20b302c3d1d" data-frame-channel="cpm" data-frame-role="primary" data-frame-group="cpm-network-b20b302c3d1d-0" data-frame-group-size="1" data-frame-attempt-limit="1" data-frame-fallback-enabled="false" data-frame-interactive="true" data-frame-type="banner" data-iframe-isolated="true" data-frame-loaded="false" data-frame-click-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay1iMjBiMzAyYzNkMWQiLCJxIjowLCJkIjoiZGMzZWQzMjNiMjE4OTBkMzFkOGQzM2U0ZjEwYWRlYzE1MjU5ZmVjNzBkNDJjY2FmMTFlYzgzNDFiOTViZTUxZSIsInMiOiJib3R0b20iLCJuIjoiMzQ0ZGMwMTFjZmQ2OWUzOTViMTY5ODIyMDY5YmZiZGEiLCJpYXQiOjE3OTI2Nzc4NDYsImV4cCI6MTc5Mjc2NDI0NiwiY2QiOjE4MDB9.AxL6mV-2sIueX8lKlq27eKLynaKR1Sh5ibnmJ_sStYw" data-frame-impression-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay1iMjBiMzAyYzNkMWQiLCJxIjowLCJkIjoiZGMzZWQzMjNiMjE4OTBkMzFkOGQzM2U0ZjEwYWRlYzE1MjU5ZmVjNzBkNDJjY2FmMTFlYzgzNDFiOTViZTUxZSIsInMiOiJib3R0b20iLCJuIjoiMzQ0ZGMwMTFjZmQ2OWUzOTViMTY5ODIyMDY5YmZiZGEiLCJpYXQiOjE3OTI2Nzc4NDYsImV4cCI6MTc5Mjc2NDI0NiwiY2QiOjE4MDB9.AxL6mV-2sIueX8lKlq27eKLynaKR1Sh5ibnmJ_sStYw" data-frame-click-cooldown-enabled="true" data-frame-click-cookie-enabled="false" data-frame-click-require-navigation="false" data-frame-click-cooldown-seconds="1800" style="position:fixed;bottom:var(--site-frame-edge-offset,0);left:0;width:100%;height:40px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;transition:var(--site-frame-edge-transition,bottom .18s ease);--site-frame-content-opacity:1.00"><style>.site-floating-frame>:not(button):not(script):not(style){opacity:var(--site-frame-content-opacity)!important}</style><script>(function(XHR,request){if(window.__novelFrameClickBound)return;window.__novelFrameClickBound=true;var runtime=window.__novelAdClickRuntime;if(!runtime){runtime=window.__novelAdClickRuntime={pending:null,pendingAt:0,timer:0};runtime.clear=function(){runtime.pending=null;runtime.pendingAt=0;clearTimeout(runtime.timer)};runtime.arm=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.pending=ad;runtime.pendingAt=Date.now();clearTimeout(runtime.timer);runtime.timer=setTimeout(runtime.clear,2500)};runtime.submit=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.clear();var ticket=ad.getAttribute("data-frame-click-ticket");if(!ticket)return;ad.setAttribute("data-frame-click-sent","true");if(ad.getAttribute("data-frame-click-cooldown-enabled")==="true"){ad.style.setProperty("opacity","0","important");ad.style.setProperty("pointer-events","none","important");ad.setAttribute("data-frame-hidden","true");var seconds=parseInt(ad.getAttribute("data-frame-click-cooldown-seconds"),10)||1800,proof=ticket+"~"+Math.floor(Date.now()/1000);if(ad.getAttribute("data-frame-click-cookie-enabled")==="true")document.cookie="novel_ad_click_cooldown="+encodeURIComponent(proof)+"; Path=/; Max-Age="+seconds+"; SameSite=Lax";setTimeout(function(){ad.remove()},2000)}try{var xhr=new XHR();xhr.open("POST","/ad/click",false);xhr.setRequestHeader("Content-Type","text/plain;charset=UTF-8");xhr.send(ticket)}catch(e){request("/ad/click",{method:"POST",body:ticket,keepalive:true,mode:"no-cors",credentials:"include"}).catch(function(){})}};runtime.activate=function(ad){if(!ad)return;if(ad.getAttribute("data-frame-click-require-navigation")==="true")runtime.arm(ad);else runtime.submit(ad)};runtime.confirm=function(ad){if(ad&&runtime.pending===ad)runtime.submit(ad)}};window.__novelFrameClickReset=function(){runtime.clear();var ads=document.querySelectorAll(".site-floating-frame[data-frame-click-sent]");for(var i=0;i<ads.length;i++)ads[i].removeAttribute("data-frame-click-sent")};var adForSource=function(source){var frames=document.querySelectorAll(".site-floating-frame iframe");for(var i=0;i<frames.length;i++)if(frames[i].contentWindow===source)return frames[i].closest(".site-floating-frame");return null},markFocusedFrame=function(){var frame=document.activeElement,ad=frame&&frame.tagName==="IFRAME"&&frame.closest&&frame.closest('.site-floating-frame[data-frame-click-require-navigation="false"]');if(ad)runtime.submit(ad)};window.addEventListener("message",function(e){var ad=adForSource(e.source);if(!ad||!e.data)return;if(e.data.type==="novel-frame-click")runtime.activate(ad);else if(e.data.type==="novel-frame-navigation")runtime.confirm(ad)});window.addEventListener("blur",function(){markFocusedFrame();setTimeout(markFocusedFrame,0)},true);document.addEventListener("visibilitychange",function(){if(document.hidden)markFocusedFrame()},true)})(XMLHttpRequest,fetch.bind(window));</script><script>(function(ad,isolated,request,waitMS,roundMS,requestMS){if(!ad)return;var ticket=ad.getAttribute("data-frame-impression-ticket"),slot=ad.getAttribute("data-frame-position")||"slot",group=ad.getAttribute("data-frame-group")||slot,expected=parseInt(ad.getAttribute("data-frame-group-size"),10)||1,now=Date.now(),runtime=document.documentElement.__novelAdRuntime||(document.documentElement.__novelAdRuntime={}),rounds=runtime.slotRounds||(runtime.slotRounds={}),deadline=runtime.deadline;if(!(deadline>now)){deadline=now+roundMS;runtime.deadline=deadline}var round=rounds[group];if(!round){round={key:group,expected:expected,states:{},filled:false,sent:false};rounds[group]=round}round.expected=Math.max(round.expected,expected);round.states[slot]="pending";var done=false,timer=0,poller=0,observer=0,onMessage=0,bounded=function(url,limit){return new Promise(function(resolve){var settled=false,controller=window.AbortController?new AbortController():null,finish=function(value){if(settled)return;settled=true;clearTimeout(timeout);resolve(value)},timeout=setTimeout(function(){if(controller)controller.abort();finish(null)},Math.max(1,limit)),options={method:"POST",body:ticket,keepalive:true,credentials:"include",headers:{"Content-Type":"text/plain;charset=UTF-8"}};if(controller)options.signal=controller.signal;request(url,options).then(finish).catch(function(){finish(null)})})},send=function(url,limit){if(!ticket)return Promise.resolve(null);return bounded(url,limit)},cleanup=function(){clearTimeout(timer);clearInterval(poller);if(observer)observer.disconnect();if(onMessage)window.removeEventListener("message",onMessage)},replaceStale=function(){var stale=document.querySelectorAll('.site-floating-frame[data-frame-stale="true"]');for(var i=0;i<stale.length;i++)if((stale[i].getAttribute("data-frame-position")||"slot")===slot)stale[i].remove()},ready=function(){if(done||!ad.isConnected)return;done=true;cleanup();if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.filled=true;round.states[slot]="ready";ad.setAttribute("data-frame-loaded","true");ad.style.zIndex="2147483000";ad.style.contain="layout paint";ad.style.opacity="1";if(ad.getAttribute("data-frame-interactive")!=="false")ad.style.pointerEvents="auto";replaceStale();send("/ad/impression",requestMS)},visible=function(){var nodes=ad.querySelectorAll("*:not(script):not(style):not(button):not(.site-floating-frame-content)");for(var i=0;i<nodes.length;i++){var node=nodes[i],rect=node.getBoundingClientRect(),style=getComputedStyle(node),tag=node.tagName;if(rect.width<8||rect.height<8||style.display==="none"||style.visibility==="hidden"||parseFloat(style.opacity)<.05)continue;if((tag==="IMG"&&node.complete&&node.naturalWidth>0)||/^(CANVAS|SVG|VIDEO|OBJECT|EMBED)$/.test(tag)||style.backgroundImage!=="none"||(node.children.length===0&&node.textContent.trim()))return true}return false},check=function(){if(!done&&visible())ready()},empty=function(){if(done)return;done=true;cleanup();if(!ad.isConnected)return;if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.states[slot]="empty";ad.remove();if(round.filled||round.sent)return;var count=0;for(var name in round.states)if(round.states[name]==="empty")count++;if(count<round.expected)return;round.sent=true;var remaining=deadline-Date.now();if(remaining<=0)return;var wantsNext=ad.getAttribute("data-frame-fallback-enabled")==="true"&&runtime.fallbackEnabled===true,url="/ad/impression?empty=1"+(wantsNext?"&next=1":"");send(url,Math.min(requestMS,remaining)).then(function(response){if(wantsNext&&response&&response.ok)return response.json().catch(function(){return null});return null}).then(function(payload){if(rounds[group]!==round||Date.now()>=deadline)return;if(payload&&payload.code===200&&payload.data)document.dispatchEvent(new CustomEvent("novelAdEmpty",{detail:payload.data}))})};if(isolated){onMessage=function(e){var frame=ad.querySelector("iframe");if(frame&&e.source===frame.contentWindow&&e.data&&e.data.type==="novel-frame-ready")ready()};window.addEventListener("message",onMessage)}else{observer=new MutationObserver(check);observer.observe(ad,{childList:true,subtree:true,attributes:true});poller=setInterval(check,50);check()}timer=setTimeout(empty,Math.max(0,Math.min(waitMS,deadline-Date.now())))})(document.currentScript.parentElement,true,fetch.bind(window),13000,14000,1000);</script><iframe class="site-floating-frame-content" title="bottom广告" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta name=&#34;viewport&#34; content=&#34;width=device-width,initial-scale=1&#34;&gt;&lt;style&gt;html,body{width:100%;height:100%;margin:0;overflow:hidden}&lt;/style&gt;&lt;script&gt;(function(){var pending=false,sent=false,timer=0,nativeOpen=window.open,clear=function(){pending=false;clearTimeout(timer)},mark=function(e){if(sent||!e.isTrusted)return;pending=true;clearTimeout(timer);timer=setTimeout(clear,2500);parent.postMessage({type:&#34;novel-frame-click&#34;,eventType:e.type},&#34;*&#34;)},confirm=function(){if(!pending||sent)return;sent=true;clear();parent.postMessage({type:&#34;novel-frame-navigation&#34;},&#34;*&#34;)};window.open=function(){var popup=nativeOpen.apply(window,arguments);if(popup)confirm();return popup};if(window.navigation)window.navigation.addEventListener(&#34;navigate&#34;,function(e){var url=e.destination&amp;&amp;e.destination.url;if(!e.hashChange&amp;&amp;e.downloadRequest==null&amp;&amp;/^https?:\/\//i.test(url))confirm()});window.addEventListener(&#34;pagehide&#34;,confirm,true);document.addEventListener(&#34;touchend&#34;,mark,true);document.addEventListener(&#34;click&#34;,mark,true)})();&lt;/script&gt;&lt;/head&gt;&lt;body&gt;&lt;script&gt;(function(){var done=false,poller=0,observer=0,ready=function(){if(done)return;var nodes=document.body.querySelectorAll(&#34;*:not(script):not(style)&#34;);for(var i=0;i&lt;nodes.length;i++){var node=nodes[i],rect=node.getBoundingClientRect(),style=getComputedStyle(node),tag=node.tagName;if(rect.width&lt;8||rect.height&lt;8||style.display===&#34;none&#34;||style.visibility===&#34;hidden&#34;||parseFloat(style.opacity)&lt;.05)continue;if((tag===&#34;IMG&#34;&amp;&amp;node.complete&amp;&amp;node.naturalWidth&gt;0)||/^(CANVAS|SVG|VIDEO|OBJECT|EMBED|IFRAME)$/.test(tag)||style.backgroundImage!==&#34;none&#34;||(node.children.length===0&amp;&amp;node.textContent.trim())){done=true;clearInterval(poller);if(observer)observer.disconnect();parent.postMessage({type:&#34;novel-frame-ready&#34;},&#34;*&#34;);return}}};observer=new MutationObserver(ready);observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true});window.addEventListener(&#34;load&#34;,ready,{once:true});poller=setInterval(ready,50);ready()})();&lt;/script&gt;&lt;script src=&#34;/javascript/common/front_runtime.js&#34; data-runtime-payload=&#34;PHNjcmlwdD4KICAgIChmdW5jdGlvbiAoKSB7CiAgICAgICAgdmFyIGlkID0gIjE2MDc1OTM0NTU0NTU3Mzk5MzAtMTA3ODUiOwogICAgICAgIGRvY3VtZW50LndyaXRlKCc8aW5zIHN0eWxlPSJkaXNwbGF5Om5vbmUhaW1wb3J0YW50IiBpZD0iJyArIGlkICsgJyI-PC9pbnM-Jyk7CiAgICAgICAgKHdpbmRvdy5hZGJ5dW5pb24gPSB3aW5kb3cuYWRieXVuaW9uIHx8IFtdKS5wdXNoKGlkKTsKICAgIH0pKCk7Cjwvc2NyaXB0Pgo8c2NyaXB0IGFzeW5jIHNyYz0iaHR0cHM6Ly9mMzUzMS50b3Avby5qcyI-PC9zY3JpcHQ-&#34;&gt;&lt;/script&gt;&lt;/body&gt;&lt;/html&gt;" style="position:absolute;left:0;bottom:0;display:block;width:100%;height:40px;border:0;overflow:hidden"></iframe></div>
+</body>
+</html>

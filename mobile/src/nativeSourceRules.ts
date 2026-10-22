@@ -59,6 +59,24 @@ export const nativeSiteRules = {
     invalidBookIdMessage: '无忧书城书籍 ID 无效',
     urlPolicy: { rejectProtocolRelative: true, rejectWhitespace: true, rejectBackslashOrControl: true },
   },
+  diyizhan: {
+    id: 'diyizhan', name: '第一站', origin: 'https://www.diyizhan.org',
+    hosts: ['diyizhan.org', 'www.diyizhan.org'],
+    bookIdPattern: /^[0-9]{1,12}$/,
+    bookPathPattern: /^\/book\/([0-9]{1,12})\.html$/,
+    bookPath: (raw: string) => `/book/${raw}.html`,
+    invalidBookIdMessage: '第一站书籍 ID 无效',
+    urlPolicy: { rejectProtocolRelative: true, rejectWhitespace: true, rejectBackslashOrControl: true },
+  },
+  washai: {
+    id: 'washai', name: '书海阁', origin: 'https://book.washai.net',
+    hosts: ['washai.net', 'book.washai.net'],
+    bookIdPattern: /^[0-9]{15,20}$/,
+    bookPathPattern: /^\/book\/([0-9]{15,20})\.html$/,
+    bookPath: (raw: string) => `/book/${raw}.html`,
+    invalidBookIdMessage: '书海阁书籍 ID 无效',
+    urlPolicy: { rejectProtocolRelative: true, rejectWhitespace: true, rejectBackslashOrControl: true },
+  },
 } satisfies Record<string, NativeSiteRule>;
 
 export type NativeSiteId = keyof typeof nativeSiteRules;

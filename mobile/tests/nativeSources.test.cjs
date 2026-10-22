@@ -48,12 +48,14 @@ const aaatxtSearch = fixture('aaatxt/search.html');
 const fsshuSearch = fixture('fsshu/search.html');
 const biquge345Search = fixture('biquge345/search.html');
 const shucheng51Search = fixture('shucheng51/search.html');
+const diyizhanSearch = fixture('diyizhan/search.html');
+const washaiSearch = fixture('washai/search.html');
 const biqugeChapterPage1 = '<h1>第一回 宴桃园豪杰三结义 斩黄巾英雄首立功-《三国演义》</h1><article>第一页的完整正文。</article>';
 
-test('native source registry preserves the seven searchable sources in display order without fetching', () => {
+test('native source registry preserves the nine searchable sources in display order without fetching', () => {
   const { api } = sourceApi(() => assert.fail('listing sources must not fetch'));
   assert.deepEqual(Array.from(api.nativeSourceList, ({ id }) => id),
-    ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt', 'shucheng51']);
+    ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt', 'shucheng51', 'diyizhan', 'washai']);
   assert.ok(api.nativeSourceList.every(({ name, searchable }) => name && searchable));
 });
 
@@ -77,6 +79,8 @@ test('dispatches native search sources and parses their real fixtures', async ()
     if (url.includes('ixdzs8.com/bsearch')) return '<li class="burl"><div class="bname"><a href="/read/12/">三国演义</a></div><span class="bauthor">罗贯中</span></li>';
     if (url.includes('aaatxt.com/search.php')) return aaatxtSearch;
     if (url.startsWith('https://www.51shucheng.net/search?q=')) return shucheng51Search;
+    if (url.startsWith('https://www.diyizhan.org/search/?searchkey=')) return diyizhanSearch;
+    if (url.startsWith('https://book.washai.net/book/bookclass.html?k=')) return washaiSearch;
     if (url === 'https://www.tianyabooks.com/cn/') return tianyaIndex;
     if (url === 'https://www.tianyabooks.com/cn/2.html') return '<meta charset="gb2312"><div class="mulu-list"><a href="/cn/second/">作者：次页书</a></div>';
     throw Error(`unexpected request: ${url}`);
@@ -89,6 +93,8 @@ test('dispatches native search sources and parses their real fixtures', async ()
   assert.ok(results.every((book) => book.sourceId !== 'tomato'));
   assert.ok(results.some((book) => book.id === 'biquge5~MTI0XzEyNDA0MA' && book.sourceId === 'biquge5'));
   assert.ok(results.some((book) => book.sourceId === 'shucheng51' && book.title === '泰坦无人声'));
+  assert.ok(results.some((book) => book.sourceId === 'diyizhan' && book.title === '斗罗猎杀'));
+  assert.ok(results.some((book) => book.sourceId === 'washai' && book.title === '神序001，参见！'));
   assert.equal(warnings.at(-1), '');
 });
 
@@ -291,16 +297,26 @@ test('active-source search routes independently and excludes the retired Tomato 
       shucheng51Chapter: async () => { throw Error('not used'); },
       shucheng51BookIdFromUrl: () => undefined,
     },
+    './diyizhanSource': {
+      diyizhanSearch: async (_keyword, signal) => { signals.push(signal); return result('diyizhan'); },
+      diyizhanCatalog: async () => { throw Error('not used'); },
+      diyizhanChapter: async () => { throw Error('not used'); },
+    },
+    './washaiSource': {
+      washaiSearch: async (_keyword, signal) => { signals.push(signal); return result('washai'); },
+      washaiCatalog: async () => { throw Error('not used'); },
+      washaiChapter: async () => { throw Error('not used'); },
+    },
   });
   const received = [];
   const outer = new AbortController().signal;
   const books = await api.nativeSearchBooks('测试书', 'all', undefined, outer,
     (items, statuses) => received.push({ items: items.map((item) => item.sourceId), statuses: statuses.map((item) => item.state) }));
-  assert.deepEqual([...books].map((item) => item.sourceId), ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt', 'shucheng51']);
-  assert.equal(received.length, 7);
+  assert.deepEqual([...books].map((item) => item.sourceId), ['fsshu', 'biquge345', 'ixdzs8', 'biquge5', 'tianyabooks', 'aaatxt', 'shucheng51', 'diyizhan', 'washai']);
+  assert.equal(received.length, 9);
   assert.ok(received.some(({ statuses }) => statuses.includes('searching') && statuses.includes('success')));
   const sourceSignals = [...new Set(signals)];
-  assert.equal(sourceSignals.length, 7, 'each source should receive its own signal');
+  assert.equal(sourceSignals.length, 9, 'each source should receive its own signal');
   assert.ok(sourceSignals.every((signal) => signal !== outer));
   assert.ok(!api.nativeSourceList.some(({ id }) => id === 'tomato'));
 });

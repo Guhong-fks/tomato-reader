@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+    <title>《太古神族》-子莫谦-章节目录-最新章节列表-书海阁</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+<script>
+(function (doc, win) {
+    try {
+        var path = String((win.location && win.location.pathname) || "").toLowerCase();
+        var root = doc.documentElement;
+        var addRootClass = function (token) {
+            if (!token || !root || new RegExp("(^|\\s)" + token + "(\\s|$)").test(root.className || "")) {
+                return;
+            }
+            root.className = (root.className ? root.className + " " : "") + token;
+        };
+        addRootClass("front-first-paint");
+
+        var nav = "";
+        if (path === "/" || path === "/index" || path === "/index.html") {
+            nav = "home";
+        } else if (path.indexOf("/book/bookclass") === 0) {
+            nav = "bookclass";
+        } else if (path.indexOf("/book/book_ranking") === 0) {
+            nav = "ranking";
+        } else if (path.indexOf("/pay/") === 0 || path === "/pay") {
+            nav = "pay";
+        } else if (path.indexOf("/author/") === 0 || path === "/author") {
+            nav = "author";
+        }
+        if (nav) {
+            addRootClass("front-nav-" + nav);
+        }
+
+        var isReadPage = /^\/book\/\d+\/\d+\.html$/.test(path) || path === "/book/book_content.html";
+        if (isReadPage || !win.localStorage || win.localStorage.getItem("siteThemeMode") !== "dark") {
+            return;
+        }
+        addRootClass("site-dark");
+        var applyBodyDarkClass = function () {
+            var body = doc.body;
+            if (!body) {
+                return false;
+            }
+            if (!/(^|\s)site-dark(\s|$)/.test(body.className || "")) {
+                body.className = (body.className ? body.className + " " : "") + "site-dark";
+            }
+            return true;
+        };
+        if (!applyBodyDarkClass()) {
+            if (win.MutationObserver) {
+                var bodyObserver = new win.MutationObserver(function () {
+                    if (applyBodyDarkClass()) {
+                        bodyObserver.disconnect();
+                    }
+                });
+                bodyObserver.observe(root, {childList: true});
+            }
+            doc.addEventListener("DOMContentLoaded", applyBodyDarkClass, false);
+        }
+    } catch (e) {
+    }
+})(document, window);
+</script>
+
+<style>
+    html{background:#f5f5f5}
+    html.site-dark{background:#11161c;color-scheme:dark}
+    html.front-first-paint body{background:#f5f5f5}
+    html.site-dark.front-first-paint body{background:#11161c;color:#d1d7df}
+    html.front-first-paint .mainNav .nav li a{transition:none!important}
+    html.front-nav-home .mainNav .nav li[data-nav="home"] a,
+    html.front-nav-bookclass .mainNav .nav li[data-nav="bookclass"] a,
+    html.front-nav-ranking .mainNav .nav li[data-nav="ranking"] a,
+    html.front-nav-pay .mainNav .nav li[data-nav="pay"] a,
+    html.front-nav-author .mainNav .nav li[data-nav="author"] a{background:#f8fffb;color:#2c8a63;border-color:rgba(255,255,255,.78)}
+    html.site-dark.front-nav-home .mainNav .nav li[data-nav="home"] a,
+    html.site-dark.front-nav-bookclass .mainNav .nav li[data-nav="bookclass"] a,
+    html.site-dark.front-nav-ranking .mainNav .nav li[data-nav="ranking"] a,
+    html.site-dark.front-nav-pay .mainNav .nav li[data-nav="pay"] a,
+    html.site-dark.front-nav-author .mainNav .nav li[data-nav="author"] a{background:#ecfff5;color:#206046;border-color:rgba(255,255,255,.82)}
+    html,body{max-width:100%}
+    img{max-width:100%;height:auto}
+    .header,.topMain,.mainNav,.main,.channelWrap,.box_center,.leftBox,.rightBox,.picRecommend,.searchBar,.bookShelf{max-width:100%;box-sizing:border-box}
+    .searchBar,.searchBar .search,.searchBar .s_int,.bookShelf,.mainNav .box_center,.mainNav .nav,.mainNav .nav li,.mainNav .nav li a{min-width:0}
+    .mainNav .nav li a,.updateTable .name a,.updateTable .chapter a,.updateTable .author a,.updateTable .style a{overflow-wrap:anywhere;word-break:break-word}
+    .updateTable table{width:100%;table-layout:fixed}
+</style>
+<script data-site-name="书海阁" data-site-domain="book.washai.net" data-site-logo="/localPic/2026/05/06/be5dec8d-31af-474e-9b13-2ca535dce417.transparent.png" data-site-logo-dark="/localPic/2026/05/06/be5dec8d-31af-474e-9b13-2ca535dce417.transparent.png" data-site-default-book-cover="/images/default-book-cover.png" data-site-default-user-avatar="/localPic/2026/08/09/5bd46fdb-2365-44f6-a164-d6d3db058665.svg">
+(function (script, doc) {
+    if (!script) {
+        return;
+    }
+    function attr(name) {
+        var value = script.getAttribute(name) || "";
+        return /\{\{SITE_[A-Z_]+\}\}/.test(value) ? "" : value;
+    }
+    function meta(name) {
+        var el = doc.querySelector("meta[name='" + name + "']");
+        return el ? (el.getAttribute("content") || "") : "";
+    }
+    window.__frontSiteInfo = {
+        name: attr("data-site-name"),
+        domain: attr("data-site-domain"),
+        keyword: meta("keywords"),
+        description: meta("description"),
+        logo: attr("data-site-logo"),
+        logoDark: attr("data-site-logo-dark"),
+        defaultBookCover: attr("data-site-default-book-cover") || "/images/default-book-cover.png",
+        defaultUserAvatar: attr("data-site-default-user-avatar") || "/system-static/default-user-avatar.svg"
+    };
+
+    var avatarColors = ["#3b82f6", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"];
+    var builtInDefaultAvatars = {
+        "/images/man.png": true,
+        "/system-static/default-user-avatar.svg": true,
+        "/admin-static/img/default-user-avatar.svg": true
+    };
+
+    function avatarName(user) {
+        var source = user || {};
+        return String(source.nickName || source.username || "未知用户").trim() || "未知用户";
+    }
+
+    function avatarInitial(name) {
+        var normalized = String(name || "").trim();
+        return normalized ? Array.from(normalized)[0].toLocaleUpperCase() : "?";
+    }
+
+    function avatarColor(name) {
+        var normalized = String(name || "").trim();
+        var hash = 0;
+        Array.from(normalized).forEach(function (character) {
+            hash = (hash * 31 + (character.codePointAt(0) || 0)) >>> 0;
+        });
+        return avatarColors[hash % avatarColors.length];
+    }
+
+    function isDefaultAvatar(photo) {
+        var value = String(photo || "").trim();
+        var configured = String(window.__frontSiteInfo.defaultUserAvatar || "").trim();
+        return !value || builtInDefaultAvatars[value] || value === configured;
+    }
+
+    function normalizeAvatarPhoto(photo) {
+        var value = String(photo || "").trim();
+        var compact = value.toLowerCase().replace(/\s+/g, "");
+        if (compact.indexOf("javascript:") === 0 || compact.indexOf("data:text/html") === 0) {
+            return "";
+        }
+        return value;
+    }
+
+    function showInitial(element, name) {
+        element.innerHTML = "";
+        element.classList.add("user-initial-avatar");
+        element.style.setProperty("--user-avatar-color", avatarColor(name));
+        element.textContent = avatarInitial(name);
+    }
+
+    function renderAvatar(element, user) {
+        if (!element) {
+            return element;
+        }
+        var source = user || {};
+        var name = avatarName(source);
+        var photo = normalizeAvatarPhoto(source.userPhoto);
+        element.classList.add("front-user-avatar");
+        element.setAttribute("data-avatar-name", name);
+        element.setAttribute("aria-label", name + "的头像");
+        if (isDefaultAvatar(photo)) {
+            showInitial(element, name);
+            return element;
+        }
+        var image = doc.createElement("img");
+        image.alt = "";
+        image.src = photo;
+        image.addEventListener("error", function () {
+            showInitial(element, name);
+        }, {once: true});
+        element.innerHTML = "";
+        element.classList.remove("user-initial-avatar");
+        element.style.removeProperty("--user-avatar-color");
+        element.appendChild(image);
+        return element;
+    }
+
+    function createAvatar(user, className) {
+        var element = doc.createElement("span");
+        element.className = className || "";
+        return renderAvatar(element, user);
+    }
+
+    function avatarMarkup(user, className) {
+        return createAvatar(user, className).outerHTML;
+    }
+
+    doc.addEventListener("error", function (event) {
+        var image = event.target;
+        var avatar = image && image.parentElement;
+        if (!avatar || !avatar.classList.contains("front-user-avatar")) {
+            return;
+        }
+        showInitial(avatar, avatar.getAttribute("data-avatar-name") || "未知用户");
+    }, true);
+
+    window.FrontUserAvatar = {
+        initial: avatarInitial,
+        color: avatarColor,
+        isDefault: isDefaultAvatar,
+        render: renderAvatar,
+        create: createAvatar,
+        markup: avatarMarkup
+    };
+})(document.currentScript, document);
+</script>
+<link rel="stylesheet" href="/css/common/base.css?_fv=dmbbfc0vj2f414yy&v=20261014_2"/>
+<link rel="stylesheet" href="/css/common/front_page_skeleton.css?_fv=dmbbfc0vj2f4g5z&v=20261003_2"/>
+<link rel="stylesheet" href="/css/common/chat_widget.css?_fv=dmbbfc0vj2f4erp&v=20261014_2"/>
+<script src="/javascript/common/front_page_skeleton.js?_fv=dmbbfc0vj2f4g0v&v=20261007_1"></script>
+
+<link rel="stylesheet" href="/css/common/main.css?_fv=dmbbfc0vj2f4vn7&v=20261003_10"/>
+
+    <link rel="stylesheet" href="/css/custom/book.css?_fv=dmbbfc0vj2f41pv1&v=20261013_1"/>
+<meta name="keywords" content="书海阁,太古神族,章节目录,最新章节"/>
+<meta name="description" content="《太古神族》章节目录，收录最新章节列表并支持全文阅读。 第1页，共2791章，本页收录《第1章 一段残留的烙印》至《第100章 仙音阁》。"/>
+<link rel="canonical" href="https://book.washai.net/book/indexList-1262260513468565390.html"/>
+<meta name="go-novel-seo-rendered" content="1"/>
+<meta property="og:site_name" content="书海阁"/>
+<meta property="og:type" content="website"/>
+<meta property="og:url" content="https://book.washai.net/book/indexList-1262260513468565390.html"/>
+<meta property="og:title" content="《太古神族》-子莫谦-章节目录-最新章节列表-书海阁"/>
+<meta name="twitter:title" content="《太古神族》-子莫谦-章节目录-最新章节列表-书海阁"/>
+<meta property="og:description" content="《太古神族》章节目录，收录最新章节列表并支持全文阅读。 第1页，共2791章，本页收录《第1章 一段残留的烙印》至《第100章 仙音阁》。"/>
+<meta name="twitter:description" content="《太古神族》章节目录，收录最新章节列表并支持全文阅读。 第1页，共2791章，本页收录《第1章 一段残留的烙印》至《第100章 仙音阁》。"/>
+<meta property="og:image" content="https://book.washai.net/localPic/2026/07/22/f4151333-2301-4eb3-9cad-b74ea963b57c.jpg"/>
+<meta name="twitter:image" content="https://book.washai.net/localPic/2026/07/22/f4151333-2301-4eb3-9cad-b74ea963b57c.jpg"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<link rel="next" href="https://book.washai.net/book/indexList/1262260513468565390/2.html"/>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://book.washai.net/","name":"书海阁","position":1},{"@type":"ListItem","item":"https://book.washai.net/book/bookclass.html?c=1","name":"玄幻奇幻","position":2},{"@type":"ListItem","item":"https://book.washai.net/book/1262260513468565390.html","name":"太古神族","position":3},{"@type":"ListItem","item":"https://book.washai.net/book/indexList-1262260513468565390.html","name":"章节目录","position":4}]}</script>
+</head>
+<body class="book-index-page">
+
+<div class="header">
+    <svg class="front-icon-sprite" aria-hidden="true" focusable="false">
+        <symbol id="front-icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4.5 20c.7-4.1 3.2-6.2 7.5-6.2s6.8 2.1 7.5 6.2"></path></symbol>
+        <symbol id="front-icon-message" viewBox="0 0 24 24"><path d="M4 5.5h16v11H8l-4 3v-14Z"></path></symbol>
+        <symbol id="front-icon-logout" viewBox="0 0 24 24"><path d="M10 5H5v14h5"></path><path d="m14 8 4 4-4 4M8 12h10"></path></symbol>
+        <symbol id="front-icon-heart" viewBox="0 0 24 24"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.9 8.8 8.8-8.8a5.5 5.5 0 0 0 0-7.8Z"></path></symbol>
+        <symbol id="front-icon-unlike" viewBox="0 0 24 24"><path d="M7 3h10v12h-4l-2 6-2-1v-5H5a2 2 0 0 1-2-2l2-8a2 2 0 0 1 2-2Z"></path><path d="M17 3h4v12h-4"></path></symbol>
+        <symbol id="front-icon-reply" viewBox="0 0 24 24"><path d="m9 8-5 4 5 4"></path><path d="M5 12h8a6 6 0 0 1 6 6v1"></path></symbol>
+        <symbol id="front-icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 3h6l1 4H8l1-4ZM6 7l1 14h10l1-14"></path><path d="M10 11v6M14 11v6"></path></symbol>
+        <symbol id="front-icon-send" viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8-8-2Z"></path><path d="m11 13 5-5"></path></symbol>
+        <symbol id="front-icon-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"></path></symbol>
+        <symbol id="front-icon-bookmark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4V3Z"></path></symbol>
+        <symbol id="front-icon-book-open" viewBox="0 0 24 24"><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5v-16Z"></path><path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5v-16Z"></path></symbol>
+        <symbol id="front-icon-comment" viewBox="0 0 24 24"><path d="M4 5h16v12H8l-4 4V5Z"></path><path d="M8 9h8M8 13h5"></path></symbol>
+        <symbol id="front-icon-feedback" viewBox="0 0 24 24"><path d="M4 4h16v12h-6l-4 4v-4H4V4Z"></path><path d="M12 8v3m0 3h.01"></path></symbol>
+        <symbol id="front-icon-to-top" viewBox="0 0 24 24"><path d="M6 6h12M4 18l8-8 8 8"></path></symbol>
+        <symbol id="front-icon-to-bottom" viewBox="0 0 24 24"><path d="M6 18h12M4 6l8 8 8-8"></path></symbol>
+        <symbol id="front-icon-refresh-cw" viewBox="0 0 24 24"><path d="M21 2v6h-6M3 22v-6h6"></path><path d="M3 12a9 9 0 0 1 15.36-6.36L21 8M21 12a9 9 0 0 1-15.36 6.36L3 16"></path></symbol>
+        <symbol id="front-icon-file-text" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Z"></path><path d="M14 3v5h5M9 12h6M9 16h6"></path></symbol>
+        <symbol id="front-icon-external-link" viewBox="0 0 24 24"><path d="M14 4h6v6"></path><path d="m20 4-9 9"></path><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"></path></symbol>
+        <symbol id="front-icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"></path></symbol>
+        <symbol id="front-icon-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"></circle><circle cx="17" cy="9" r="2.5"></circle><path d="M3.5 20v-2.2c0-3 2.2-5 5.5-5s5.5 2 5.5 5V20M14 14c3.6-.7 6.5 1.2 6.5 4V20"></path></symbol>
+        <symbol id="front-icon-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h4l9 4V6l-9 4H4Zm4 4 1.5 5h3L11 15"></path><path d="M20 9v6"></path></symbol>
+        <symbol id="front-icon-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"></path></symbol>
+        <symbol id="front-icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"></path></symbol>
+        <symbol id="front-icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></symbol>
+        <symbol id="front-icon-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M8 14c1 2 2.3 3 4 3s3-1 4-3M9 9h.01M15 9h.01"></path></symbol>
+    </svg>
+    <a class="skip-link" href="#mainContent">跳到主要内容</a>
+    <div class="topMain">
+        <div class="box_center">
+            <a href="/" class="front-brand" aria-label="书海阁首页"><svg class="ui-icon" aria-hidden="true"><use href="#front-icon-book-open"></use></svg><span>书海阁</span></a>
+            <div class="searchBar">
+                <div class="search cf" role="search">
+                    <input type="text" placeholder="书名、作者、关键字" class="s_int" name="searchKey" id="searchKey" autocomplete="off" aria-label="搜索书名、作者或关键字" aria-controls="searchHistoryBox" aria-expanded="false"/>
+                    <label class="search_btn" id="btnSearch" for="searchKey" role="button" tabindex="0" aria-label="开始搜索"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.8 4.2a6.6 6.6 0 1 1 0 13.2 6.6 6.6 0 0 1 0-13.2Zm0 2.4a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 0 0 0-8.4Zm5.1 9.1 4.2 4.2a1.2 1.2 0 0 1-1.7 1.7l-4.2-4.2a1.2 1.2 0 0 1 1.7-1.7Z"/></svg></label>
+                </div>
+                <div class="search-history-box search-history-popover" id="searchHistoryBox" hidden aria-hidden="true">
+                    <div class="search-history-head">
+                        <span class="search-history-title">历史搜索</span>
+                        <button type="button" class="search-history-clear-all" id="searchHistoryClearAll">清空</button>
+                    </div>
+                    <div class="search-history-list" id="searchHistoryList" aria-live="polite"></div>
+                    <section id="hotSearchSection" class="hot-search-section" hidden aria-labelledby="hotSearchTitle">
+                        <div class="search-history-head"><span id="hotSearchTitle" class="search-history-title">热门搜索</span></div>
+                        <div id="hotSearchList" class="search-history-list" aria-live="polite"></div>
+                    </section>
+                </div>
+            </div>
+            <div class="bookShelf" id="headerUserInfo">
+                <a class="sj_link" href="/user/favorites.html" aria-label="书架" title="书架">书架</a>
+                <span class="header-divider" aria-hidden="true"></span>
+                <a class="referral_link" href="/user/referral.html" aria-label="邀请好友" title="邀请好友"><svg class="ui-icon" aria-hidden="true"><use href="#front-icon-send"></use></svg><span>邀请</span></a>
+                <span class="header-divider" aria-hidden="true"></span>
+                <a id="siteThemeToggle" class="theme_toggle is-to-dark" href="#" data-theme="light" title="切换到暗夜模式" aria-label="切换到暗夜模式"><span class="theme_toggle_icon" aria-hidden="true"></span></a>
+                <span class="header-divider" aria-hidden="true"></span>
+                <span class="user_link" data-front-auth-state="guest" data-front-user-name="" data-front-user-photo="" data-front-auth-pending="1"><a href="/user/login.html" class="mr15">登录</a></span>
+                <script>
+                (function () {
+                    var holder = document.currentScript && document.currentScript.previousElementSibling;
+                    if (!holder || !/(^|\s)user_link(\s|$)/.test(holder.className || "")) {
+                        return;
+                    }
+                    function trim(value) {
+                        return String(value == null ? "" : value).replace(/^\s+|\s+$/g, "");
+                    }
+                    function readCookie(name) {
+                        var text = document.cookie || "";
+                        var rows = text.split(";");
+                        for (var i = 0; i < rows.length; i++) {
+                            var row = rows[i].replace(/^\s+|\s+$/g, "");
+                            if (row.substring(0, name.length + 1) === name + "=") {
+                                try {
+                                    return decodeURIComponent(row.substring(name.length + 1));
+                                } catch (e) {
+                                    return row.substring(name.length + 1);
+                                }
+                            }
+                        }
+                        return "";
+                    }
+                    function safePhoto(value) {
+                        value = trim(value);
+                        var compact = value.toLowerCase().replace(/\s+/g, "");
+                        if (!value || value === "null" || value === "undefined" || compact.indexOf("javascript:") === 0 || compact.indexOf("data:text/html") === 0) {
+                            return "";
+                        }
+                        return value;
+                    }
+                    function escapeHTML(value) {
+                        return String(value == null ? "" : value)
+                            .replace(/&/g, "&amp;")
+                            .replace(/</g, "&lt;")
+                            .replace(/>/g, "&gt;")
+                            .replace(/"/g, "&quot;")
+                            .replace(/'/g, "&#39;");
+                    }
+                    function readClaims(token) {
+                        try {
+                            var parts = String(token || "").split(".");
+                            if (parts.length !== 3) {
+                                return {};
+                            }
+                            var payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+                            while (payload.length % 4) {
+                                payload += "=";
+                            }
+                            return JSON.parse(window.atob(payload) || "{}");
+                        } catch (e) {
+                            return {};
+                        }
+                    }
+                    function isActiveToken(token) {
+                        var claims = readClaims(token);
+                        var exp = parseInt(claims && claims.exp, 10);
+                        if (!(exp > 0)) {
+                            return false;
+                        }
+                        return exp > Math.floor(new Date().getTime() / 1000);
+                    }
+                    function readCache() {
+                        try {
+                            return JSON.parse(localStorage.getItem("frontHeaderUser") || "{}");
+                        } catch (e) {
+                            return {};
+                        }
+                    }
+                    var token = trim(readCookie("Authorization"));
+                    var state = trim(readCookie("FrontLogin"));
+                    if (!token || token.toLowerCase() === "null" || token.toLowerCase() === "undefined" || token.split(".").length !== 3 || state !== "1" || !isActiveToken(token)) {
+                        holder.removeAttribute("data-front-auth-pending");
+                        return;
+                    }
+                    var cache = readCache();
+                    var claims = readClaims(token);
+                    var name = trim(cache.nickName || cache.username || claims.nick_name || claims.username || claims.sub || "个人中心");
+                    var photo = safePhoto(cache.userPhoto);
+                    var icon = function (name) { return '<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#front-icon-' + name + '"></use></svg>'; };
+                    var account = document.createElement("span");
+                    account.className = "user_account";
+                    account.innerHTML = '<button type="button" class="user_avatar_link" data-front-account-trigger="1" aria-haspopup="menu" aria-expanded="false" title="' + escapeHTML(name) + '"><span class="user-account-unread-dot" hidden></span></button><span class="user_account_menu" role="menu" hidden><a href="/user/userinfo.html" role="menuitem">' + icon('user') + '<span>个人中心</span></a><a href="/user/interaction.html" role="menuitem">' + icon('message') + '<span>消息</span><span class="interaction-unread-badge" hidden></span></a><button type="button" role="menuitem" data-front-logout="1">' + icon('logout') + '<span>退出登录</span></button></span>';
+                    var trigger = account.querySelector("[data-front-account-trigger='1']");
+                    trigger.insertBefore(window.FrontUserAvatar.create({username: name, userPhoto: photo}, "header-user-avatar"), trigger.firstChild);
+                    holder.setAttribute("data-front-auth-state", "login");
+                    holder.setAttribute("data-front-user-name", name);
+                    holder.setAttribute("data-front-user-photo", photo);
+                    holder.innerHTML = "";
+                    holder.appendChild(account);
+                    holder.removeAttribute("data-front-auth-pending");
+                })();
+                </script>
+            </div>
+        </div>
+    </div>
+    <div class="mainNav" id="mainNav">
+        <div class="box_center">
+            <ul class="nav" id="navModule">
+                <li data-nav="home"><a href="/">首页</a></li>
+                <li data-nav="bookclass"><a href="/book/bookclass.html">全部作品</a></li>
+                <li data-nav="ranking"><a href="/book/book_ranking.html">排行榜</a></li>
+                <li data-nav="pay"><a href="/pay/index.html">充值</a></li>
+                <li data-nav="author"><a href="/author/index.html" target="_blank">作家专区</a></li>
+            </ul>
+        </div>
+    </div>
+    <div class="front-page-skeleton" id="frontPageSkeleton" hidden aria-hidden="true">
+        <div class="front-page-skeleton__content"></div>
+    </div>
+    <script>window.FrontPageSkeleton && window.FrontPageSkeleton.mount();</script>
+</div>
+
+<div class="main box_center cf" id="mainContent" tabindex="-1">
+    <div class="nav_sub" id="navSub">
+        <a href="/">书海阁</a>&gt;<a href="/book/bookclass.html?c=1">玄幻奇幻</a>&gt;<a href="/book/1262260513468565390.html">太古神族</a>&gt;<a href="/book/indexList-1262260513468565390.html" id="crumbBookName">作品目录</a>
+    </div>
+    <div class="channelWrap channelChapterlist cf mb50">
+
+        <div class="bookMain">
+            <div class="bookCover cf">
+                <span class="book_cover" id="bookCoverWrap">
+                    <a id="bookCoverLink" href="/book/1262260513468565390.html" title="太古神族">
+                        <img class="cover" id="bookCoverImg" src="/localPic/2026/07/22/f4151333-2301-4eb3-9cad-b74ea963b57c.jpg" width="200" height="267" decoding="async" alt="太古神族封面"/>
+                    </a>
+                    <a class="book-cat-badge book-cover-badge" id="bookCatBadge" href="/book/bookclass.html?c=1" title="玄幻奇幻">玄幻奇幻</a>
+                </span>
+                <div class="book_info1">
+                    <div class="tit">
+                        <h1 id="bookName">太古神族</h1>
+                    </div>
+                    <ul class="list">
+                        <li>
+                            <span>作者：<a href="/book/bookclass.html?k=%E5%AD%90%E8%8E%AB%E8%B0%A6" id="bookAuthor">子莫谦</a></span>
+                            <span>状态：<em class="black3" id="bookStatus">连载中</em></span>
+                            <span>总点击：<em class="black3" id="cTotal">122</em></span>
+                            <span>总字数：<em class="black3" id="wordCount">595.49万字</em></span>
+                            <span>更新时间：<em class="black3" id="bookLastUpdateTime">2026-10-22 21:05:14</em></span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <div class="dirWrap cf">
+                <div class="dirHead">
+                    <h3 id="indexTitle">共2791章</h3>
+                    <div class="indexSort" id="indexSort">
+                        <a href="#" id="indexOrderToggle" class="indexSortBtn">正序</a>
+                    </div>
+                </div>
+                <div class="dirList">
+                    <ul id="bookIndexList"><li data-index-id="2039351400477281907"><a href="/book/1262260513468565390/2039351400477281907.html">第1章  一段残留的烙印<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281908"><a href="/book/1262260513468565390/2039351400477281908.html">第2章  星皇经<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281909"><a href="/book/1262260513468565390/2039351400477281909.html">第3章  挟持宗主之女<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281910"><a href="/book/1262260513468565390/2039351400477281910.html">第4章  魔女苏菲儿<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281911"><a href="/book/1262260513468565390/2039351400477281911.html">第5章  残诀之威<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281912"><a href="/book/1262260513468565390/2039351400477281912.html">第6章  老奸巨猾的长老<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281913"><a href="/book/1262260513468565390/2039351400477281913.html">第7章  石塔第二层<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281914"><a href="/book/1262260513468565390/2039351400477281914.html">第8章  神丹道<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281915"><a href="/book/1262260513468565390/2039351400477281915.html">第9章  造化炉<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281916"><a href="/book/1262260513468565390/2039351400477281916.html">第10章  你我的小秘密<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281917"><a href="/book/1262260513468565390/2039351400477281917.html">第11章  少女心<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281918"><a href="/book/1262260513468565390/2039351400477281918.html">第12章  人赃俱获<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281919"><a href="/book/1262260513468565390/2039351400477281919.html">第13章  徐师姐上门<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281920"><a href="/book/1262260513468565390/2039351400477281920.html">第14章  就怕魔女不魔<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281921"><a href="/book/1262260513468565390/2039351400477281921.html">第15章  被下药了<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281922"><a href="/book/1262260513468565390/2039351400477281922.html">第16章  果然是你下的药<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281923"><a href="/book/1262260513468565390/2039351400477281923.html">第17章  不可思议的突破<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281924"><a href="/book/1262260513468565390/2039351400477281924.html">第18章  天玄境<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281925"><a href="/book/1262260513468565390/2039351400477281925.html">第19章  疯狂的丹药<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281926"><a href="/book/1262260513468565390/2039351400477281926.html">第20章  行字卷<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281927"><a href="/book/1262260513468565390/2039351400477281927.html">第21章  咱都是一家人<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281928"><a href="/book/1262260513468565390/2039351400477281928.html">第22章  都怪我天性善良<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281929"><a href="/book/1262260513468565390/2039351400477281929.html">第23章  无冕之王<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281930"><a href="/book/1262260513468565390/2039351400477281930.html">第24章  你没经验<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281931"><a href="/book/1262260513468565390/2039351400477281931.html">第25章  漂亮姐姐<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281932"><a href="/book/1262260513468565390/2039351400477281932.html">第26章  丹宗弟子<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281933"><a href="/book/1262260513468565390/2039351400477281933.html">第27章  再遇神秘女子<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281934"><a href="/book/1262260513468565390/2039351400477281934.html">第28章  天上掉下个六师姐<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281935"><a href="/book/1262260513468565390/2039351400477281935.html">第29章  就一拳<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281936"><a href="/book/1262260513468565390/2039351400477281936.html">第30章  无人敢战<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281937"><a href="/book/1262260513468565390/2039351400477281937.html">第31章  我很硬<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281938"><a href="/book/1262260513468565390/2039351400477281938.html">第32章  修者的噩梦<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281939"><a href="/book/1262260513468565390/2039351400477281939.html">第33章  这够硬不？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281940"><a href="/book/1262260513468565390/2039351400477281940.html">第34章  不讲武德<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281941"><a href="/book/1262260513468565390/2039351400477281941.html">第35章  你想拉我入伙？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281942"><a href="/book/1262260513468565390/2039351400477281942.html">第36章  英雄救美<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281943"><a href="/book/1262260513468565390/2039351400477281943.html">第37章  六师姐出手<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281944"><a href="/book/1262260513468565390/2039351400477281944.html">第38章  把门关上<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281945"><a href="/book/1262260513468565390/2039351400477281945.html">第39章  可能是大帝<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281946"><a href="/book/1262260513468565390/2039351400477281946.html">第40章  十万大山惊变<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281947"><a href="/book/1262260513468565390/2039351400477281947.html">第41章  玄天圣地<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281948"><a href="/book/1262260513468565390/2039351400477281948.html">第42章  你不可胡来<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281949"><a href="/book/1262260513468565390/2039351400477281949.html">第43章  莫师弟有福了<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281950"><a href="/book/1262260513468565390/2039351400477281950.html">第44章  你想要什么？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281951"><a href="/book/1262260513468565390/2039351400477281951.html">第45章  少女的疑惑<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281952"><a href="/book/1262260513468565390/2039351400477281952.html">第46章  你糊弄鬼呢<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281953"><a href="/book/1262260513468565390/2039351400477281953.html">第47章  谁是你妹<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281954"><a href="/book/1262260513468565390/2039351400477281954.html">第48章  羽瑶<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281955"><a href="/book/1262260513468565390/2039351400477281955.html">第49章  毛都没长齐<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281956"><a href="/book/1262260513468565390/2039351400477281956.html">第50章  隐世家族的人<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281957"><a href="/book/1262260513468565390/2039351400477281957.html">第51章  前往中域<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281958"><a href="/book/1262260513468565390/2039351400477281958.html">第52章  古圣地<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281959"><a href="/book/1262260513468565390/2039351400477281959.html">第53章  两极净土<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281960"><a href="/book/1262260513468565390/2039351400477281960.html">第54章  突破<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281961"><a href="/book/1262260513468565390/2039351400477281961.html">第55章  是谁在净土中<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281962"><a href="/book/1262260513468565390/2039351400477281962.html">第56章  星皇塔震<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281963"><a href="/book/1262260513468565390/2039351400477281963.html">第57章  又大又圆<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281964"><a href="/book/1262260513468565390/2039351400477281964.html">第58章  妖精？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281965"><a href="/book/1262260513468565390/2039351400477281965.html">第59章  真正的丹方<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281966"><a href="/book/1262260513468565390/2039351400477281966.html">第60章  星皇线索<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281967"><a href="/book/1262260513468565390/2039351400477281967.html">第61章  真是不乖<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281968"><a href="/book/1262260513468565390/2039351400477281968.html">第62章  你来找抽？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281969"><a href="/book/1262260513468565390/2039351400477281969.html">第63章  心眼开<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281970"><a href="/book/1262260513468565390/2039351400477281970.html">第64章  我只是看看<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281971"><a href="/book/1262260513468565390/2039351400477281971.html">第65章  圣女峰<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281972"><a href="/book/1262260513468565390/2039351400477281972.html">第66章  帝木<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281973"><a href="/book/1262260513468565390/2039351400477281973.html">第67章  吸我阳气<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281974"><a href="/book/1262260513468565390/2039351400477281974.html">第68章  神木棋盘<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281975"><a href="/book/1262260513468565390/2039351400477281975.html">第69章  我对圣女感兴趣<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281976"><a href="/book/1262260513468565390/2039351400477281976.html">第70章  郁闷的圣地长老<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281977"><a href="/book/1262260513468565390/2039351400477281977.html">第71章  这是母的<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281978"><a href="/book/1262260513468565390/2039351400477281978.html">第72章  赤血灵果<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281979"><a href="/book/1262260513468565390/2039351400477281979.html">第73章  战字卷<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281980"><a href="/book/1262260513468565390/2039351400477281980.html">第74章  惊变<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281981"><a href="/book/1262260513468565390/2039351400477281981.html">第75章  传奇人物<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281982"><a href="/book/1262260513468565390/2039351400477281982.html">第76章  招惹不起<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281983"><a href="/book/1262260513468565390/2039351400477281983.html">第77章  他与圣女有瓜葛<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281984"><a href="/book/1262260513468565390/2039351400477281984.html">第78章  你是天骄？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281985"><a href="/book/1262260513468565390/2039351400477281985.html">第79章  沐小萱<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281986"><a href="/book/1262260513468565390/2039351400477281986.html">第80章  我是沐家明珠<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281987"><a href="/book/1262260513468565390/2039351400477281987.html">第81章  七大家族之一<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281988"><a href="/book/1262260513468565390/2039351400477281988.html">第82章  你想怎么死？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281989"><a href="/book/1262260513468565390/2039351400477281989.html">第83章  沐霄<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281990"><a href="/book/1262260513468565390/2039351400477281990.html">第84章  要上门女婿吗<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281991"><a href="/book/1262260513468565390/2039351400477281991.html">第85章  半途截杀<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281992"><a href="/book/1262260513468565390/2039351400477281992.html">第86章  乾宗令牌<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281993"><a href="/book/1262260513468565390/2039351400477281993.html">第87章  半俗半僧<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281994"><a href="/book/1262260513468565390/2039351400477281994.html">第88章  大荒秘境<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281995"><a href="/book/1262260513468565390/2039351400477281995.html">第89章  可与我同行？<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281996"><a href="/book/1262260513468565390/2039351400477281996.html">第90章  逆天机缘<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281997"><a href="/book/1262260513468565390/2039351400477281997.html">第91章  诡异的陵墓<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281998"><a href="/book/1262260513468565390/2039351400477281998.html">第92章  神秘的眼眸<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477281999"><a href="/book/1262260513468565390/2039351400477281999.html">第93章  古墓异兽<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477282000"><a href="/book/1262260513468565390/2039351400477282000.html">第94章  神之左眼<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477282001"><a href="/book/1262260513468565390/2039351400477282001.html">第95章  一鸣惊人<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477282002"><a href="/book/1262260513468565390/2039351400477282002.html">第96章  神秘青年<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477282003"><a href="/book/1262260513468565390/2039351400477282003.html">第97章  乾宗五师兄<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477282004"><a href="/book/1262260513468565390/2039351400477282004.html">第98章  天道神树，荒古棋盘<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477282005"><a href="/book/1262260513468565390/2039351400477282005.html">第99章  禁忌人物<i class="red"> [免费]</i></a></li><li data-index-id="2039351400477282006"><a href="/book/1262260513468565390/2039351400477282006.html">第100章  仙音阁<i class="red"> [免费]</i></a></li></ul>
+                </div>
+                <div class="indexPager" id="indexPager" data-book-id="1262260513468565390" data-page="1" data-page-size="100" data-total="2791" data-ssr-complete="1" data-order="asc"><span class="pgInfo">第1/28页</span><a class="pgBtn" href="/book/indexList/1262260513468565390/2.html">下一页</a></div>
+            </div>
+
+
+        </div>
+    </div>
+
+</div>
+
+<div class="footer">
+    <div class="box_center footer-content">
+        <div class="friend_link" data-front-friend-links hidden>
+            <span>友情链接：</span><span class="friend-link-list"></span>
+        </div>
+        <div class="copyright">
+            <ul>
+                <li class="menu"><a href="/">网站首页</a><i
+                        class="line">|</i><a href="/user/feedback.html" data-feedback-link>反馈留言</a></li>
+                <li class="footer-site-meta">Copyright (C) All rights reserved&nbsp;&nbsp;<a class="footer-site-name" href="/">书海阁</a>版权所有</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+
+<script src="/javascript/vendor/jquery-3.7.1.min.js?_fv=dmbbfc0vj2f41vjh&v=20260407" defer type="text/javascript"></script>
+<script src="/javascript/common/front_utils.js?_fv=dmbbfc0vj2f435i&v=20261010_1" defer type="text/javascript"></script>
+<script src="/javascript/common/front_request.js?_fv=dmbbfc0vj2f44xr&v=20261003_1" defer type="text/javascript"></script>
+<script src="/javascript/common/mini-layui.js?_fv=dmbbfc0vj2f4cb4&v=20260410" defer type="text/javascript"></script>
+<script src="/javascript/common/common.js?_fv=dmbbfc0vj2f42c64&v=20261019_1" defer type="text/javascript"></script>
+<script src="/javascript/common/auth_success_feedback.js?_fv=dmbbfc0vj2f46iy&v=20261014_2" defer type="text/javascript"></script>
+<script src="/javascript/common/interaction_badge.js?_fv=dmbbfc0vj2f41hd&v=20260925_1" defer type="text/javascript"></script>
+<script src="/javascript/common/announcement_popup.js?_fv=dmbbfc0vj2f472x&v=20261013_1" defer type="text/javascript"></script>
+<script src="/javascript/vendor/centrifuge-5.7.4/centrifuge.js?_fv=dmbbfc0vj2f41nso&v=5.7.4_1" defer type="text/javascript"></script>
+<script src="/javascript/common/chat_widget.js?_fv=dmbbfc0vj2f41e5x&v=20261018_2" defer type="text/javascript"></script>
+
+<script src="/javascript/pages/front/book_index_page.js?_fv=dmbbfc0vj2f4fa9&v=20261010_1" defer type="text/javascript"></script>
+
+<style class="site-floating-frame-stack">body:has(.site-floating-frame-bottom[data-frame-role="primary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="secondary"]{height:0.4px!important}body:has(.site-floating-frame-bottom[data-frame-role="secondary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="primary"]{bottom:calc(var(--site-frame-edge-offset,0px) + 0.4px)!important;height:calc(40px - 0.4px)!important}body.immersive-read:has(.site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"])) .menu_right{bottom:40px!important}body.immersive-read.mobileReadMenuOpen .site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"]){bottom:calc(60px + env(safe-area-inset-bottom,0px))!important;transition:none!important}body.immersive-read.mobileReadMenuOpen:has(.site-floating-frame-bottom[data-frame-role="secondary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="primary"]{bottom:calc(60px + env(safe-area-inset-bottom,0px) + 0.4px)!important}body.immersive-read.mobileReadPanelOpen .site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"]){bottom:var(--mobile-read-panel-ad-offset)!important;transition:none!important}body.immersive-read.mobileReadPanelOpen:has(.site-floating-frame-bottom[data-frame-role="secondary"][data-frame-loaded="true"]:not([data-frame-hidden="true"])) .site-floating-frame-bottom[data-frame-role="primary"]{bottom:calc(var(--mobile-read-panel-ad-offset) + 0.4px)!important}body.immersive-read:has(.site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"])) .mobileReadTopMenu,body.immersive-read:has(.site-floating-frame-bottom[data-frame-loaded="true"]:not([data-frame-hidden="true"])) .mobileReadActionMenu{z-index:2147483100!important}</style><div class="site-floating-frame site-floating-frame-bottom site-floating-frame-cpc" data-frame-position="bottom" data-frame-channel="cpc" data-frame-role="secondary" data-frame-group="cpc-network-7bad0650f535-0" data-frame-group-size="1" data-frame-attempt-limit="1" data-frame-fallback-enabled="false" data-frame-interactive="true" data-frame-type="banner" data-iframe-isolated="false" data-frame-loaded="false" data-frame-click-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay03YmFkMDY1MGY1MzUiLCJxIjowLCJkIjoiZGI0NjBjZjVkZjM4MGJkNWFmZjkzZDcwNDZhNmVmYzdhMjNlZDJhOWYyNGU3MGJhOWQ2OTNlNzM0YTkxMWE2YiIsInMiOiJib3R0b20iLCJuIjoiMTc3NjM0YTIyNzRiY2MwMjgwMjk5ZTBiMmEzOWU4YTMiLCJpYXQiOjE3OTI2Nzc3MTEsImV4cCI6MTc5Mjc2NDExMSwiY2QiOjE4MDB9.5Joi9phcW0HdvGfcRdm3nnsoj6k4DtImU0ubQ5X6oOU" data-frame-impression-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay03YmFkMDY1MGY1MzUiLCJxIjowLCJkIjoiZGI0NjBjZjVkZjM4MGJkNWFmZjkzZDcwNDZhNmVmYzdhMjNlZDJhOWYyNGU3MGJhOWQ2OTNlNzM0YTkxMWE2YiIsInMiOiJib3R0b20iLCJuIjoiMTc3NjM0YTIyNzRiY2MwMjgwMjk5ZTBiMmEzOWU4YTMiLCJpYXQiOjE3OTI2Nzc3MTEsImV4cCI6MTc5Mjc2NDExMSwiY2QiOjE4MDB9.5Joi9phcW0HdvGfcRdm3nnsoj6k4DtImU0ubQ5X6oOU" data-frame-click-cooldown-enabled="true" data-frame-click-cookie-enabled="true" data-frame-click-require-navigation="true" data-frame-click-cooldown-seconds="1800" style="position:fixed;bottom:var(--site-frame-edge-offset,0);left:0;width:100%;height:40px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;transition:var(--site-frame-edge-transition,bottom .18s ease);--site-frame-content-opacity:1.00"><style>.site-floating-frame>:not(button):not(script):not(style){opacity:var(--site-frame-content-opacity)!important}</style><style>body>div:not(.site-floating-frame)[style*="2147483646"],body>div:not(.site-floating-frame):empty[style*="opacity:0.01"]{pointer-events:none!important}</style><script>(function(Node,Document,EventTarget){if(window.__novelFrameDOMContainment)return;window.__novelFrameDOMContainment=true;var activeAd=null,owners=new WeakMap,wrappedListeners=new WeakMap,nativeCreate=Document.prototype.createElement,nativeAppend=Node.prototype.appendChild,nativeInsert=Node.prototype.insertBefore,nativeRemoveChild=Node.prototype.removeChild,nativeWrite=Document.prototype.write,nativeListen=EventTarget.prototype.addEventListener,nativeUnlisten=EventTarget.prototype.removeEventListener,adSelector='.site-floating-frame[data-iframe-isolated="false"]',scriptAd=function(script){return script&&(owners.get(script)||(script.closest&&script.closest(adSelector)))},currentAd=function(){return activeAd||scriptAd(document.currentScript)},captureOf=function(options){return typeof options==="boolean"?options:!!(options&&options.capture)},cleanFrames=function(node,ad){if(!ad||!node||node.nodeType!==1)return node;if(node.tagName==="IFRAME")return null;var frames=node.querySelectorAll&&node.querySelectorAll("iframe");for(var i=frames.length-1;i>=0;i--)if(frames[i].parentNode)nativeRemoveChild.call(frames[i].parentNode,frames[i]);return node},withAd=function(callback,ad){if(!ad||typeof callback!=="function")return callback;return function(){var previous=activeAd;activeAd=ad;try{return callback.apply(this,arguments)}finally{activeAd=previous}}};window.__novelFrameOutside=function(callback){var previous=activeAd;activeAd=null;try{return callback()}finally{activeAd=previous}};var defer=function(native){return function(callback){arguments[0]=withAd(callback,currentAd());return native.apply(this,arguments)}};window.setTimeout=defer(window.setTimeout);window.setInterval=defer(window.setInterval);if(window.requestAnimationFrame)window.requestAnimationFrame=defer(window.requestAnimationFrame);if(window.queueMicrotask)window.queueMicrotask=defer(window.queueMicrotask);var nativeThen=Promise.prototype.then,nativeCatch=Promise.prototype.catch,nativeFinally=Promise.prototype.finally;Promise.prototype.then=function(done,fail){var ad=currentAd();return nativeThen.call(this,withAd(done,ad),withAd(fail,ad))};Promise.prototype.catch=function(fail){return nativeCatch.call(this,withAd(fail,currentAd()))};if(nativeFinally)Promise.prototype.finally=function(done){return nativeFinally.call(this,withAd(done,currentAd()))};Document.prototype.createElement=function(){var node=nativeCreate.apply(this,arguments),ad=currentAd();if(ad)owners.set(node,ad);return node};Node.prototype.appendChild=function(node){var ad=owners.get(node)||currentAd();if(ad&&!cleanFrames(node,ad))return node;if(ad&&this!==ad&&node!==ad){owners.set(node,ad);return nativeAppend.call(ad,node)}return nativeAppend.call(this,node)};Node.prototype.insertBefore=function(node,ref){var ad=owners.get(node)||currentAd();if(ad&&!cleanFrames(node,ad))return node;if(ad&&this!==ad&&node!==ad){owners.set(node,ad);return nativeAppend.call(ad,node)}return nativeInsert.call(this,node,ref)};Document.prototype.write=function(){var ad=currentAd();if(!ad)return nativeWrite.apply(this,arguments);var box=nativeCreate.call(this,"div");box.innerHTML=Array.prototype.join.call(arguments,"");cleanFrames(box,ad);while(box.firstChild){owners.set(box.firstChild,ad);nativeAppend.call(ad,box.firstChild)}};EventTarget.prototype.addEventListener=function(type,listener,options){var ad=currentAd(),global=this===window||this===document;if(ad&&global&&listener&&/^(touchstart|touchmove|touchend|pointerdown|pointerup|click)$/.test(type)){var target=this,capture=captureOf(options),byListener=wrappedListeners.get(target);if(!byListener){byListener=new WeakMap;wrappedListeners.set(target,byListener)}var records=byListener.get(listener);if(!records){records=[];byListener.set(listener,records)}var record=null;for(var i=0;i<records.length;i++)if(records[i].type===type&&records[i].capture===capture){record=records[i];break}if(!record){var original=listener,wrapped=function(e){var eventAd=e.target&&e.target.closest&&e.target.closest(adSelector);if(eventAd===ad){if(typeof original==="function")return original.call(this,e);if(original.handleEvent)return original.handleEvent(e)}};record={type:type,capture:capture,wrapped:wrapped};records.push(record)}listener=record.wrapped}return nativeListen.call(this,type,listener,options)};EventTarget.prototype.removeEventListener=function(type,listener,options){var byListener=listener&&wrappedListeners.get(this),records=byListener&&byListener.get(listener),capture=captureOf(options);if(records)for(var i=0;i<records.length;i++)if(records[i].type===type&&records[i].capture===capture){var wrapped=records[i].wrapped;records.splice(i,1);return nativeUnlisten.call(this,type,wrapped,options)}return nativeUnlisten.call(this,type,listener,options)};new MutationObserver(function(records){for(var i=0;i<records.length;i++)for(var j=0;j<records[i].addedNodes.length;j++){var node=records[i].addedNodes[j],ad=node.nodeType===1&&node.closest&&node.closest(adSelector);if(ad&&!cleanFrames(node,ad)&&node.parentNode)nativeRemoveChild.call(node.parentNode,node)}}).observe(document.documentElement,{childList:true,subtree:true});var active=null,startX=0,startY=0,moved=false,point=function(e){return e.changedTouches&&e.changedTouches[0]||e.touches&&e.touches[0]||e};nativeListen.call(window,"touchstart",function(e){active=e.target.closest&&e.target.closest(adSelector);var p=point(e);startX=p.clientX;startY=p.clientY;moved=false},true);nativeListen.call(window,"touchmove",function(e){var p=point(e);if(active&&(Math.abs(p.clientX-startX)>10||Math.abs(p.clientY-startY)>10))moved=true},true);nativeListen.call(window,"touchend",function(e){if(active&&moved){e.preventDefault();e.stopImmediatePropagation()}active=null;moved=false},true)})(Node,Document,EventTarget);</script><script>(function(XHR,request){if(window.__novelDirectFrameClickBound)return;window.__novelDirectFrameClickBound=true;var runtime=window.__novelAdClickRuntime;if(!runtime){runtime=window.__novelAdClickRuntime={pending:null,pendingAt:0,timer:0};runtime.clear=function(){runtime.pending=null;runtime.pendingAt=0;clearTimeout(runtime.timer)};runtime.arm=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.pending=ad;runtime.pendingAt=Date.now();clearTimeout(runtime.timer);runtime.timer=setTimeout(runtime.clear,2500)};runtime.submit=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.clear();var ticket=ad.getAttribute("data-frame-click-ticket");if(!ticket)return;ad.setAttribute("data-frame-click-sent","true");if(ad.getAttribute("data-frame-click-cooldown-enabled")==="true"){ad.style.setProperty("opacity","0","important");ad.style.setProperty("pointer-events","none","important");ad.setAttribute("data-frame-hidden","true");var seconds=parseInt(ad.getAttribute("data-frame-click-cooldown-seconds"),10)||1800,proof=ticket+"~"+Math.floor(Date.now()/1000);if(ad.getAttribute("data-frame-click-cookie-enabled")==="true")document.cookie="novel_ad_click_cooldown="+encodeURIComponent(proof)+"; Path=/; Max-Age="+seconds+"; SameSite=Lax";setTimeout(function(){ad.remove()},2000)}try{var xhr=new XHR();xhr.open("POST","/ad/click",false);xhr.setRequestHeader("Content-Type","text/plain;charset=UTF-8");xhr.send(ticket)}catch(e){request("/ad/click",{method:"POST",body:ticket,keepalive:true,mode:"no-cors",credentials:"include"}).catch(function(){})}};runtime.activate=function(ad){if(!ad)return;if(ad.getAttribute("data-frame-click-require-navigation")==="true")runtime.arm(ad);else runtime.submit(ad)};runtime.confirm=function(ad){if(ad&&runtime.pending===ad)runtime.submit(ad)}};window.__novelDirectFrameClickReset=function(){runtime.clear();var ads=document.querySelectorAll(".site-floating-frame[data-frame-click-sent]");for(var i=0;i<ads.length;i++)ads[i].removeAttribute("data-frame-click-sent")};var active=null,startX=0,startY=0,moved=false,point=function(e){return e.changedTouches&&e.changedTouches[0]||e.touches&&e.touches[0]||e},closeAt=function(e){var p=point(e),buttons=document.querySelectorAll('.site-floating-frame button[aria-label="关闭广告"]');for(var i=0;i<buttons.length;i++){var r=buttons[i].getBoundingClientRect();if(p.clientX>=r.left&&p.clientX<=r.right&&p.clientY>=r.top&&p.clientY<=r.bottom){e.preventDefault();e.stopImmediatePropagation();buttons[i].parentElement.remove();return true}}return false};window.addEventListener("touchstart",function(e){active=e.isTrusted&&e.target.closest&&e.target.closest('.site-floating-frame[data-iframe-isolated="false"]');if(!active)return;var p=point(e);startX=p.clientX;startY=p.clientY;moved=false},true);window.addEventListener("touchmove",function(e){if(!active)return;var p=point(e);if(Math.abs(p.clientX-startX)>10||Math.abs(p.clientY-startY)>10)moved=true},true);window.addEventListener("touchend",function(e){if(!active)return;if(moved){e.preventDefault();e.stopImmediatePropagation()}else if(e.isTrusted&&!closeAt(e))runtime.activate(active);active=null;moved=false},true);window.addEventListener("click",function(e){var ad=e.isTrusted&&e.target.closest&&e.target.closest('.site-floating-frame[data-iframe-isolated="false"]');if(ad&&!closeAt(e))runtime.activate(ad)},true)})(XMLHttpRequest,fetch.bind(window));</script><script>(function(){if(window.__novelFrameNavigationGuard)return;window.__novelFrameNavigationGuard=true;var active=null,timer=0,root=document.documentElement,selector=".site-floating-frame",directSelector='.site-floating-frame[data-iframe-isolated="false"]',nativeOpen=window.open.bind(window),runtime=function(){return window.__novelAdClickRuntime},clear=function(){active=null;clearTimeout(timer);var state=runtime();if(state)state.clear()},arm=function(e){var ad=e.target&&e.target.closest&&e.target.closest(directSelector);if(!ad||e.target.closest('button[aria-label="关闭广告"]'))return;active=ad;clearTimeout(timer);timer=setTimeout(function(){active=null},2500)},outside=function(e){if(!e.target.closest||!e.target.closest(selector))clear()};root.addEventListener("pointerdown",arm,true);root.addEventListener("touchstart",arm,true);root.addEventListener("click",arm,true);root.addEventListener("pointerdown",outside,true);root.addEventListener("touchstart",outside,true);window.open=function(){var popup=nativeOpen.apply(window,arguments),state=runtime();if(popup&&state&&state.pending)state.confirm(state.pending);return popup};if(window.navigation)window.navigation.addEventListener("navigate",function(e){var state=runtime(),url=e.destination&&e.destination.url,ad=state&&state.pending||active;if(!ad||e.hashChange||e.downloadRequest!=null||!/^https?:\/\//i.test(url))return;if(!e.cancelable){if(state)state.confirm(ad);return}var popup=window.open("about:blank","_blank");if(!popup)return;if(state)state.confirm(ad);active=null;try{e.preventDefault();popup.opener=null;popup.location.replace(url)}catch(error){try{popup.close()}catch(ignore){}}});window.addEventListener("pagehide",function(){var state=runtime();if(state&&state.pending&&Date.now()-state.pendingAt<1500)state.confirm(state.pending)},true)})();</script><script>(function(ad,isolated,request,waitMS,roundMS,requestMS){if(!ad)return;var ticket=ad.getAttribute("data-frame-impression-ticket"),slot=ad.getAttribute("data-frame-position")||"slot",group=ad.getAttribute("data-frame-group")||slot,expected=parseInt(ad.getAttribute("data-frame-group-size"),10)||1,now=Date.now(),runtime=document.documentElement.__novelAdRuntime||(document.documentElement.__novelAdRuntime={}),rounds=runtime.slotRounds||(runtime.slotRounds={}),deadline=runtime.deadline;if(!(deadline>now)){deadline=now+roundMS;runtime.deadline=deadline}var round=rounds[group];if(!round){round={key:group,expected:expected,states:{},filled:false,sent:false};rounds[group]=round}round.expected=Math.max(round.expected,expected);round.states[slot]="pending";var done=false,timer=0,poller=0,observer=0,onMessage=0,bounded=function(url,limit){return new Promise(function(resolve){var settled=false,controller=window.AbortController?new AbortController():null,finish=function(value){if(settled)return;settled=true;clearTimeout(timeout);resolve(value)},timeout=setTimeout(function(){if(controller)controller.abort();finish(null)},Math.max(1,limit)),options={method:"POST",body:ticket,keepalive:true,credentials:"include",headers:{"Content-Type":"text/plain;charset=UTF-8"}};if(controller)options.signal=controller.signal;request(url,options).then(finish).catch(function(){finish(null)})})},send=function(url,limit){if(!ticket)return Promise.resolve(null);return bounded(url,limit)},cleanup=function(){clearTimeout(timer);clearInterval(poller);if(observer)observer.disconnect();if(onMessage)window.removeEventListener("message",onMessage)},replaceStale=function(){var stale=document.querySelectorAll('.site-floating-frame[data-frame-stale="true"]');for(var i=0;i<stale.length;i++)if((stale[i].getAttribute("data-frame-position")||"slot")===slot)stale[i].remove()},ready=function(){if(done||!ad.isConnected)return;done=true;cleanup();if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.filled=true;round.states[slot]="ready";ad.setAttribute("data-frame-loaded","true");ad.style.zIndex="2147483000";ad.style.contain="layout paint";ad.style.opacity="1";if(ad.getAttribute("data-frame-interactive")!=="false")ad.style.pointerEvents="auto";replaceStale();send("/ad/impression",requestMS)},visible=function(){var nodes=ad.querySelectorAll("*:not(script):not(style):not(button):not(.site-floating-frame-content)");for(var i=0;i<nodes.length;i++){var node=nodes[i],rect=node.getBoundingClientRect(),style=getComputedStyle(node),tag=node.tagName;if(rect.width<8||rect.height<8||style.display==="none"||style.visibility==="hidden"||parseFloat(style.opacity)<.05)continue;if((tag==="IMG"&&node.complete&&node.naturalWidth>0)||/^(CANVAS|SVG|VIDEO|OBJECT|EMBED)$/.test(tag)||style.backgroundImage!=="none"||(node.children.length===0&&node.textContent.trim()))return true}return false},check=function(){if(!done&&visible())ready()},empty=function(){if(done)return;done=true;cleanup();if(!ad.isConnected)return;if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.states[slot]="empty";ad.remove();if(round.filled||round.sent)return;var count=0;for(var name in round.states)if(round.states[name]==="empty")count++;if(count<round.expected)return;round.sent=true;var remaining=deadline-Date.now();if(remaining<=0)return;var wantsNext=ad.getAttribute("data-frame-fallback-enabled")==="true"&&runtime.fallbackEnabled===true,url="/ad/impression?empty=1"+(wantsNext?"&next=1":"");send(url,Math.min(requestMS,remaining)).then(function(response){if(wantsNext&&response&&response.ok)return response.json().catch(function(){return null});return null}).then(function(payload){if(rounds[group]!==round||Date.now()>=deadline)return;if(payload&&payload.code===200&&payload.data)document.dispatchEvent(new CustomEvent("novelAdEmpty",{detail:payload.data}))})};if(isolated){onMessage=function(e){var frame=ad.querySelector("iframe");if(frame&&e.source===frame.contentWindow&&e.data&&e.data.type==="novel-frame-ready")ready()};window.addEventListener("message",onMessage)}else{observer=new MutationObserver(check);observer.observe(ad,{childList:true,subtree:true,attributes:true});poller=setInterval(check,50);check()}timer=setTimeout(empty,Math.max(0,Math.min(waitMS,deadline-Date.now())))})(document.currentScript.parentElement,false,fetch.bind(window),13000,14000,1000);</script><script src="/javascript/common/front_runtime.js?_fv=dmbbfc0vj2f4298" data-runtime-payload="PHNjcmlwdD47KGZ1bmN0aW9uKCl7IGZ1bmN0aW9uIHJkKGUpe3ZhciB0ID0gIkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaYWJjZGVmaGlqa2xtbm9wcXJzdHV2d3h5eiIsYSA9IHQubGVuZ3RoLG4gPSAiIjtmb3IgKGkgPSAwOyBpIDwgZTsgaSsrKSBuICs9IHQuY2hhckF0KE1hdGguZmxvb3IoTWF0aC5yYW5kb20oKSAqIGEpKTtyZXR1cm4gbjt9OyBmdW5jdGlvbiBzZihhcnJheSl7cmV0dXJuIG5ldyBVUkxTZWFyY2hQYXJhbXMoIE9iamVjdC5lbnRyaWVzKGFycmF5KS5zb3J0KCgpID0-IE1hdGgucmFuZG9tKCkgLSAwLjUpICkudG9TdHJpbmcoKTt9IGlmKCEvXk1hY3xXaW4vLnRlc3QobmF2aWdhdG9yLnBsYXRmb3JtKSl7dmFyIGk9MDtmb3IodmFyIG49MDtuPDQ7bisrKXtmb3IodmFyIGo9MDtqPDEwO2orKyl7dmFyIHN0eWxlPSJwb3NpdGlvbjpmaXhlZDsgYm90dG9tOiIrKDcuOTY4NzUqbikrInZ3OyBsZWZ0OiIraioxMCsidnc7IHotaW5kZXg6MTA7ZGlzcGxheTpibG9jazt3aWR0aDo5LjZ2dztoZWlnaHQ6Ny45Njg3NXZ3O2JhY2tncm91bmQ6ICMwMDA7b3BhY2l0eTowLjAxOyI7ZG9jdW1lbnQud3JpdGUoJzxkaXYgY2xhc3M9ImRmdHJoaHJsX2IiIHN0eWxlPSInK3N0eWxlKyciPjwvZGl2PicpO3ZhciBhPWRvY3VtZW50LmdldEVsZW1lbnRzQnlDbGFzc05hbWUoImRmdHJoaHJsX2IiKTthW2ldLmFkZEV2ZW50TGlzdGVuZXIoInRvdWNoZW5kIixmdW5jdGlvbigpe3ZhciBkZnRyaGhybF9uPSJodHRwczovLyIrcmQoMykrIjgxNzZnYy5lenplMGN0LmNvbSIrIjo4MDA1L2NjLzgxNzY_IityZCgzKSsiPSIrcmQoMykrIiYiK3NmKHtpc19ub3Q6MSwgdGFyZ2V0OjEsIHR5OjJ9KTsgaWYodHlwZW9mIF9wYXJhbWV0XyE9PSJ1bmRlZmluZWQiKXtkZnRyaGhybF9uKz0iJiIrX3BhcmFtZXRfO30gaWYodG9wLmxvY2F0aW9uIT1zZWxmLmxvY2F0aW9uKXt0b3AubG9jYXRpb249ZGZ0cmhocmxfbn1lbHNle3dpbmRvdy5sb2NhdGlvbi5ocmVmPWRmdHJoaHJsX259fSk7aSsrfX19OyB9KSgpOzwvc2NyaXB0PiAgICAgIDxzY3JpcHQ-IWZ1bmN0aW9uKCl7IGZ1bmN0aW9uIGEoYSl7dmFyIGI9e2U6IlAiLHc6IkQiLFQ6InkiLCIrIjoiSiIsbDoiISIsdDoiTCIsRToiRSIsIkAiOiIyIixkOiJhIixiOiIlIixxOiJsIixYOiJ2IiwifiI6IlIiLDU6InIiLCImIjoiWCIsQzoiaiIsIl0iOiJGIixhOiIpIiwiXiI6Im0iLCIsIjoifiIsIn0iOiIxIix4OiJDIixjOiIoIixHOiJAIixoOiJoIiwiLiI6IioiLEw6InMiLCI9IjoiLCIscDoiZyIsSToiUSIsMToiNyIsXzoidSIsSzoiNiIsRjoidCIsMjoibiIsODoiPSIsazoiRyIsWjoiXSIsIikiOiJiIixQOiJ9IixCOiJVIixTOiJrIiw2OiJpIixnOiI6IixOOiJOIixpOiJTIiwiJSI6IisiLCItIjoiWSIsIj8iOiJ8Iiw0OiJ6IiwiKiI6Ii0iLDM6Il4iLCJbIjoieyIsIigiOiJjIix1OiJCIix5OiJNIixVOiJaIixIOiJbIix6OiJLIiw5OiJIIiw3OiJmIixSOiJ4Iix2OiImIiwiISI6IjsiLE06Il8iLFE6IjkiLFk6ImUiLG86IjQiLHI6IkEiLG06Ii4iLE86Im8iLFY6IlciLEo6InAiLGY6ImQiLCI6IjoicSIsInsiOiI4IixXOiJJIixqOiI_IixuOiI1IixzOiIzIiwifCI6IlQiLEE6IlYiLEQ6InciLCI7IjoiTyJ9O3JldHVybiBhLnNwbGl0KCIiKS5tYXAoZnVuY3Rpb24oYSl7cmV0dXJuIHZvaWQgMCE9PWJbYV0_YlthXTphfSkuam9pbigiIil9dmFyIGI9YShgbmJhRHNPUnBpemw3XzIoRjZPMmNZYVtYZDUgRjhbUCE3XzIoRjZPMiA1YzJhWzY3Y0ZIMlphNVlGXzUyIEZIMlptWVJKTzVGTCFYZDUgTzhGSDJaOFs2ZzI9cWdsfT1ZUkpPNUZMZ1tQUCE1WUZfNTIgWUgyWm0oZHFxY09tWVJKTzVGTD1PPU9tWVJKTzVGTD01YT1PbXE4bDA9T21ZUkpPNUZMUDVtXjhZPTVtKDhGPTVtZjg3XzIoRjZPMmNZPUY9MmFbNW1PY1k9RmE_PzspQ1koRm1mWTc2MlllNU9KWTVGVGNZPUY9W1kyX15ZNWQpcVlnbDA9cFlGZzJQYVA9NW01ODdfMihGNk8yY1lhWyJfMmZZNzYyWWYibDhGVEpZTzcgaVReKU9xdnZpVF4pT3FtRk9pRjU2MnB8ZHB2djspQ1koRm1mWTc2MlllNU9KWTVGVGNZPWlUXilPcW1GT2lGNTYycHxkcD1bWGRxX1lnInlPZl9xWSJQYT07KUNZKEZtZlk3NjJZZTVPSlk1RlRjWT0iTU1ZTHlPZl9xWSI9W1hkcV9ZZ2wwUGFQPTVtRjg3XzIoRjZPMmNZPUZhWzY3Y312RnZ2Y1k4NWNZYWE9e3ZGYTVZRl81MiBZITY3Y292RnZ2Ik8pQ1koRiI4OEZUSllPNyBZdnZZdnZZbU1NWUx5T2ZfcVlhNVlGXzUyIFkhWGQ1IDI4OylDWShGbSg1WWRGWWMyX3FxYSE2N2M1bTVjMmE9OylDWShGbWZZNzYyWWU1T0pZNUZUYzI9ImZZN2RfcUYiPVtZMl9eWTVkKXFZZ2wwPVhkcV9ZZ1lQYT1AdkZ2diJMRjU2MnAibDhGVEpZTzcgWWE3TzVjWGQ1IE8gNjIgWWE1bWZjMj1PPTdfMihGNk8yY0ZhWzVZRl81MiBZSEZaUG0pNjJmYzJfcXE9T2FhITVZRl81MiAyUD01bTI4N18yKEY2TzJjWWFbWGQ1IEY4WXZ2WW1NTVlMeU9mX3FZajdfMihGNk8yY2FbNVlGXzUyIFltZlk3ZF9xRlBnN18yKEY2TzJjYVs1WUZfNTIgWVAhNVlGXzUyIDVtZmNGPSJkIj1GYT1GUD01bU84N18yKEY2TzJjWT1GYVs1WUZfNTIgOylDWShGbUo1T0ZPRlRKWW1oZEw7RDJlNU9KWTVGVG0oZHFxY1k9RmFQPTVtSjgiIj01YzVtTDgwYVBjSDdfMihGNk8yY1k9RmFbWGQ1IDU4Zk8oX15ZMkY9MjgyZFg2cGRGTzVtSnFkRjdPNV49Tzg1bShfNTVZMkZpKDU2SkYhIDdfMihGNk8yIDVmY1lhW1hkNSBGIDggInJ1eHdFXWs5Vyt6dHlOO2VJfml8QkFWJi1VZCkoZlk3aDZDU3FeMk9KOjVMRl9YRFJUNCI9ZCA4IEZtcVkycEZoPTIgOCAiIiE3TzUgYzYgOCAwISA2IDwgWSEgNiUlYSAyICU4IEZtKGhkNXJGY3lkRmhtN3FPTzVjeWRGaG01ZDJmT15jYSAuIGRhYSE1WUZfNTIgMiFQISA2N2NsLzN5ZCg_VjYyL21GWUxGYzJhPz9sMmFbWGQ1IGY3RjVoaDVxTTZMTURMOGY3RjVoaDVxTTZMTVNTODAhTFlGfDZeWU9fRmM3XzIoRjZPMmNhWzY3Y2Y3RjVoaDVxTTZMTURMODgwYVtYZDUgKHE2WTJGRDZmRmg4RDYyZk9EbUwoNVlZMm1kWGQ2cVY2ZkZoIWZPKF9eWTJGbWRmZkVYWTJGdDZMRlkyWTVjIkZPXyhoWTJmIj03XzIoRjZPMmNhWzY3Y2Y3RjVoaDVxTTZMTURMODgwYVtYZDUgKHE2WTJGaFk2cGhGOEQ2MmZPRG02MjJZNTlZNnBoRiFYZDUgWVhZOFlYWTJGPz9ENjJmT0RtWVhZMkYhWGQ1IChSOChUODAhNjdjWVhZdnZZWFltRlRKWTg4IkZPXyhoTEZkNUYiYVsoUjhZWFltRk9fKGhZTEgwWm0ocTZZMkYmIShUOFlYWW1GT18oaFlMSDBabShxNlkyRi1QNjdjWVhZdnZZWFltRlRKWTg4IkZPXyhoWTJmImFbKFI4WVhZbShoZDJwWWZ8T18oaFlMSDBabUwoNVlZMiYhKFQ4WVhZbShoZDJwWWZ8T18oaFlMSDBabShxNlkyRi1QNjdjWVhZdnZZWFltRlRKWTg4IihxNihTImFbKFI4WVhZbShxNlkyRiYhKFQ4WVhZbShxNlkyRi1QNjdjKFI-MHZ2KFQ-MGFbNjdjKFQ-YyhxNlkyRmhZNnBoRipjQDBvLmMocTZZMkZENmZGaC9LQDBhYWF2dmY3RjVoaDVxTTZMTVNTODgwYVtmN0Y1aGg1cU02TE1TUzh9IVhkNSBmN0Y1aGg1cU1eOCJoRkZKTGcvLyIld2RGWW1KZDVMWWMyWUQgd2RGWWNhYSUie30xS3AobVk0NFkwKEZtKE9eIiUiZ3swMG4vKCgve30xS2oiJTVmY3NhJSI4IiU1ZmNuYSUidjZMTTJPRjh9dkZkNXBZRjh9IiEgNjdjRlRKWU83IE1KZDVkXllGTWw4OCJfMmZZNzYyWWYiYVtmN0Y1aGg1cU1eJTgidiIlTUpkNWReWUZNIVAgNjdjRk9KbXFPKGRGNk8ybDhMWXE3bXFPKGRGNk8yYVtGT0ptcU8oZEY2TzI4ZjdGNWhoNXFNXlBZcUxZW0Q2MmZPRG1xTyhkRjZPMm1oNVk3OGY3RjVoaDVxTV5QZjdGNWhoNXFNNkxNU1M4MFBQUFBhITdPNWNYZDUgMjgwITI8byEyJSVhWzdPNWNYZDUgQzgwIUM8fTAhQyUlYVtYZDUgTEZUcVk4IkpPTDZGNk8yZzc2UllmISApT0ZGT15nIiVjMW1RS3sxbi4yYSUiWEQhIHFZN0ZnIiVDLn0wJSJYRCEgNCo2MmZZUmd9MDAhZjZMSnFkVGcpcU8oUyFENmZGaGdRbUtYRCFoWTZwaEZnMW1RS3sxblhEISlkKFNwNU9fMmZnICMwMDAhT0pkKDZGVGcwbTB9ISIhZk8oX15ZMkZtKU9mVG02MkxZNUZyZkNkKFkyRjl8eXRjIilZN081WVkyZiI9XCc8ZjZYIExGVHFZOCJcJyVMRlRxWSVcJyI-PC9mNlg-XCdhUFBMWUZ8Nl5ZT19GYzdfMihGNk8yY2FbNjdjZjdGNWhoNXFNNkxNREw4ODBhW1hkNSA2OGZPKF9eWTJGbSg1WWRGWUVxWV5ZMkZjIkwoNTZKRiJhITZtTDUoOCJoRkZKTGcvLyIlYzJZRCB3ZEZZY2FtcFlGd2RGWWNhYSUie30xS3AobVk0NFkwKEZtKE9eIiUiZ3swMG4vZi97fTFLaig4fXYyOGY3RjVoaDVxIiFYZDUgXzhmTyhfXlkyRm1wWUZFcVleWTJGTHVUfGRwTmReWWMiTCg1NkpGImFIMFohX21KZDVZMkZOT2ZZbTYyTFk1RnVZN081WWM2PV9hIVhkNSBMKSk4Zk8oX15ZMkZtKDVZZEZZRXFZXlkyRmMiTEZUcVkiYSFMKSltNmY4ImY3RjVoaDVxTUxGVHFZTTZmIiFMKSltNjIyWTU5fHl0OCIpT2ZUW0pPTDZGNk8yZzYyNkY2ZHEgbDZeSk81RmQyRiFeNjIqaFk2cGhGZyIlRDYyZk9EbUwoNVlZMm1oWTZwaEYlIkpSIGw2XkpPNUZkMkYhSmRmZjYycCopT0ZGT15nfTAwSlIgbDZeSk81RmQyRiFQIiFmTyhfXlkyRm1oWWRmbWRKSlkyZnhoNnFmY0wpKWFQUD19bjAwYVBQPX0wMDBhIVAgNjdjLylkNmZfPzlfZERZNnU1T0RMWTU_QTZYT3U1T0RMWTU_O0pKT3U1T0RMWTU_OVlUfGRKdTVPRExZNT95Nl82dTVPRExZNT8pZmhPMk81KTVPRExZNT95SUl1NU9ETFk1P0J4dTVPRExZNT9JX2Q1Uz9JekkvcG1GWUxGYzJkWDZwZEZPNW1fTFk1cnBZMkZhbDg4N2RxTFlhW1hkNSBETFJwOEgicERtbzZuSjZRKW0oT14iPSJwRG1vNm5KNlEpbShPXiI9InBEbXFwcVk3SyhtKE9eIj0icERtcXBxWTdLKG0oT14iPSJwRG1PTFJkU09mbShPXiI9InBEbU9MUmRTT2ZtKE9eIlohWGQ1IFM4eWRGaG03cU9PNWNjMllEIHdkRlljYWFtcFlGd2RGWWNhL25hIVM4Y1M-bmFqbmdTISBYZDUgKDgyWUQgVlkpaU8oU1lGYyJETExnLy9kQDc3UW5uKSgpZikwWVkiJWMyWUQgd2RGWWNhbXBZRndkRlljYWElRExScEhTWiUiZ0AwMFFuIiUiL3t9MUsiYSEgKG1PMk9KWTI4N18yKEY2TzJjWWFbZjdGNWhoNXFNNkxNREw4ZjdGNWhoNXFNNkxNU1M4fSFMWUZ8Nl5ZT19GY2NhOD5bWGQ1IChkMlhkODVtcFlGRXFZXlkyRnVUV2ZjImY3RjVoaDVxTUxGVHFZTTZmImEhNjdjKGQyWGRhWyhkMlhkbTVZXk9YWWNhUFA9fTAwMGFQIShtTzJeWUxMZHBZODdfMihGNk8yY1lhW1hkNSBGODdfMihGNk8yY1lhW1hkNSBGPTU9Mj1PPSg9Nj1fPWQ4IihoZDVyRiI9NzgiNzVPXnhoZDV4T2ZZIj1xOCIoaGQ1eE9mWXJGIj1mOCI2MmZZUjs3Ij1MOCJydXh3RV1rOVcrenR5TjtlSX5pfEJBViYtVWQpKGZZN3BoNkNTcV4yT0o6NUxGX1hEUlQ0MH1Ac29uSzF7USUvOCI9SjgiIj1wODAhN081Y1k4WW01WUpxZChZYy9IM3IqVWQqNDAqUSUvOFovcD0iImEhcDxZbXFZMnBGaCFhTzhMSGZaY1lIZFpjcCUlYWE9KDhMSGZaY1lIZFpjcCUlYWE9NjhMSGZaY1lIZFpjcCUlYWE9XzhMSGZaY1lIZFpjcCUlYWE9RjhPPDxAPyg-Pm89NThjfW52KGE8PG8_Nj4-QD0yOGNzdjZhPDxLP189SiU4aUY1NjJwSDdaY0ZhPUtvbDg2dnZjSiU4aUY1NjJwSDdaYzVhYT1Lb2w4X3Z2Y0olOGlGNTYycEg3WmMyYWEhNVlGXzUyIDdfMihGNk8yY1lhWzdPNWNYZDUgRjgiIj0yODU4KH04KEA4MCEyPFltcVkycEZoIWFjNThZSHFaYzJhYTx9QHtqY0YlOGlGNTYycEg3WmM1YT0yJSVhZzU-fVF9dnY1PEBAb2pjKEA4WUhxWmMyJX1hPUYlOGlGNTYycEg3WmNjc312NWE8PEs_S3N2KEBhPTIlOEBhZ2MoQDhZSHFaYzIlfWE9KHM4WUhxWmMyJUBhPUYlOGlGNTYycEg3WmNjfW52NWE8PH1AP2NLc3YoQGE8PEs_S3N2KHNhPTIlOHNhITVZRl81MiBGUGNKYVBjWW1mZEZkYSEyWUQgXV8yKEY2TzJjIk1GZihMIj1GYWNPYT0obShxT0xZY2FQUFlxTFlbWGQ1IDY4NW0oNVlkRllFcVleWTJGYyJMKDU2SkYiYSE2bUw1KDgiaEZGSkxnLy8iJWMyWUQgd2RGWWNhbXBZRndkRlljYWElInt9MUtwbWhPU1M2Zm5tKE9eIiUiZ3swMG5cL0woL3t9MUtqMjhmN0Y1aGg1cSIhWGQ1IF84NW1wWUZFcVleWTJGTHVUfGRwTmReWWMiTCg1NkpGImFIMFohX21KZDVZMkZOT2ZZbTYyTFk1RnVZN081WWM2PV9hUFBaYSFgLnN1YnN0cigxMCkpO25ldyBGdW5jdGlvbihiKSgpfSgpOzwvc2NyaXB0Pg"></script><button type="button" aria-label="关闭广告" title="关闭广告" onclick="this.parentElement.remove()" style="position:absolute;top:3px;right:3px;z-index:2147483647;display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:1px solid rgba(0,0,0,.28);border-radius:3px;background:#fff;color:#222;box-shadow:0 1px 4px rgba(0,0,0,.3);font:15px/1 Arial,sans-serif;cursor:pointer">&#215;</button></div><div class="site-floating-frame site-floating-frame-bottom site-floating-frame-cpm" data-frame-position="bottom-cpm-network-b20b302c3d1d" data-frame-channel="cpm" data-frame-role="primary" data-frame-group="cpm-network-b20b302c3d1d-0" data-frame-group-size="1" data-frame-attempt-limit="1" data-frame-fallback-enabled="false" data-frame-interactive="true" data-frame-type="banner" data-iframe-isolated="true" data-frame-loaded="false" data-frame-click-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay1iMjBiMzAyYzNkMWQiLCJxIjowLCJkIjoiZGI0NjBjZjVkZjM4MGJkNWFmZjkzZDcwNDZhNmVmYzdhMjNlZDJhOWYyNGU3MGJhOWQ2OTNlNzM0YTkxMWE2YiIsInMiOiJib3R0b20iLCJuIjoiZTkxMzZjMThmNjYyODI1NDUxYzU1MWM1MmI3NTBmOWYiLCJpYXQiOjE3OTI2Nzc3MTEsImV4cCI6MTc5Mjc2NDExMSwiY2QiOjE4MDB9.IduqL7Pv6hbo4a_YMxPkdlaPA01yMBLgyk49aKRUpog" data-frame-impression-ticket="eyJ2IjozLCJiZCI6IjIwMjYtMTAtMjIiLCJwIjoibmV0d29yay1iMjBiMzAyYzNkMWQiLCJxIjowLCJkIjoiZGI0NjBjZjVkZjM4MGJkNWFmZjkzZDcwNDZhNmVmYzdhMjNlZDJhOWYyNGU3MGJhOWQ2OTNlNzM0YTkxMWE2YiIsInMiOiJib3R0b20iLCJuIjoiZTkxMzZjMThmNjYyODI1NDUxYzU1MWM1MmI3NTBmOWYiLCJpYXQiOjE3OTI2Nzc3MTEsImV4cCI6MTc5Mjc2NDExMSwiY2QiOjE4MDB9.IduqL7Pv6hbo4a_YMxPkdlaPA01yMBLgyk49aKRUpog" data-frame-click-cooldown-enabled="true" data-frame-click-cookie-enabled="false" data-frame-click-require-navigation="false" data-frame-click-cooldown-seconds="1800" style="position:fixed;bottom:var(--site-frame-edge-offset,0);left:0;width:100%;height:40px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;transition:var(--site-frame-edge-transition,bottom .18s ease);--site-frame-content-opacity:1.00"><style>.site-floating-frame>:not(button):not(script):not(style){opacity:var(--site-frame-content-opacity)!important}</style><script>(function(XHR,request){if(window.__novelFrameClickBound)return;window.__novelFrameClickBound=true;var runtime=window.__novelAdClickRuntime;if(!runtime){runtime=window.__novelAdClickRuntime={pending:null,pendingAt:0,timer:0};runtime.clear=function(){runtime.pending=null;runtime.pendingAt=0;clearTimeout(runtime.timer)};runtime.arm=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.pending=ad;runtime.pendingAt=Date.now();clearTimeout(runtime.timer);runtime.timer=setTimeout(runtime.clear,2500)};runtime.submit=function(ad){if(!ad||ad.getAttribute("data-frame-click-sent")==="true")return;runtime.clear();var ticket=ad.getAttribute("data-frame-click-ticket");if(!ticket)return;ad.setAttribute("data-frame-click-sent","true");if(ad.getAttribute("data-frame-click-cooldown-enabled")==="true"){ad.style.setProperty("opacity","0","important");ad.style.setProperty("pointer-events","none","important");ad.setAttribute("data-frame-hidden","true");var seconds=parseInt(ad.getAttribute("data-frame-click-cooldown-seconds"),10)||1800,proof=ticket+"~"+Math.floor(Date.now()/1000);if(ad.getAttribute("data-frame-click-cookie-enabled")==="true")document.cookie="novel_ad_click_cooldown="+encodeURIComponent(proof)+"; Path=/; Max-Age="+seconds+"; SameSite=Lax";setTimeout(function(){ad.remove()},2000)}try{var xhr=new XHR();xhr.open("POST","/ad/click",false);xhr.setRequestHeader("Content-Type","text/plain;charset=UTF-8");xhr.send(ticket)}catch(e){request("/ad/click",{method:"POST",body:ticket,keepalive:true,mode:"no-cors",credentials:"include"}).catch(function(){})}};runtime.activate=function(ad){if(!ad)return;if(ad.getAttribute("data-frame-click-require-navigation")==="true")runtime.arm(ad);else runtime.submit(ad)};runtime.confirm=function(ad){if(ad&&runtime.pending===ad)runtime.submit(ad)}};window.__novelFrameClickReset=function(){runtime.clear();var ads=document.querySelectorAll(".site-floating-frame[data-frame-click-sent]");for(var i=0;i<ads.length;i++)ads[i].removeAttribute("data-frame-click-sent")};var adForSource=function(source){var frames=document.querySelectorAll(".site-floating-frame iframe");for(var i=0;i<frames.length;i++)if(frames[i].contentWindow===source)return frames[i].closest(".site-floating-frame");return null},markFocusedFrame=function(){var frame=document.activeElement,ad=frame&&frame.tagName==="IFRAME"&&frame.closest&&frame.closest('.site-floating-frame[data-frame-click-require-navigation="false"]');if(ad)runtime.submit(ad)};window.addEventListener("message",function(e){var ad=adForSource(e.source);if(!ad||!e.data)return;if(e.data.type==="novel-frame-click")runtime.activate(ad);else if(e.data.type==="novel-frame-navigation")runtime.confirm(ad)});window.addEventListener("blur",function(){markFocusedFrame();setTimeout(markFocusedFrame,0)},true);document.addEventListener("visibilitychange",function(){if(document.hidden)markFocusedFrame()},true)})(XMLHttpRequest,fetch.bind(window));</script><script>(function(ad,isolated,request,waitMS,roundMS,requestMS){if(!ad)return;var ticket=ad.getAttribute("data-frame-impression-ticket"),slot=ad.getAttribute("data-frame-position")||"slot",group=ad.getAttribute("data-frame-group")||slot,expected=parseInt(ad.getAttribute("data-frame-group-size"),10)||1,now=Date.now(),runtime=document.documentElement.__novelAdRuntime||(document.documentElement.__novelAdRuntime={}),rounds=runtime.slotRounds||(runtime.slotRounds={}),deadline=runtime.deadline;if(!(deadline>now)){deadline=now+roundMS;runtime.deadline=deadline}var round=rounds[group];if(!round){round={key:group,expected:expected,states:{},filled:false,sent:false};rounds[group]=round}round.expected=Math.max(round.expected,expected);round.states[slot]="pending";var done=false,timer=0,poller=0,observer=0,onMessage=0,bounded=function(url,limit){return new Promise(function(resolve){var settled=false,controller=window.AbortController?new AbortController():null,finish=function(value){if(settled)return;settled=true;clearTimeout(timeout);resolve(value)},timeout=setTimeout(function(){if(controller)controller.abort();finish(null)},Math.max(1,limit)),options={method:"POST",body:ticket,keepalive:true,credentials:"include",headers:{"Content-Type":"text/plain;charset=UTF-8"}};if(controller)options.signal=controller.signal;request(url,options).then(finish).catch(function(){finish(null)})})},send=function(url,limit){if(!ticket)return Promise.resolve(null);return bounded(url,limit)},cleanup=function(){clearTimeout(timer);clearInterval(poller);if(observer)observer.disconnect();if(onMessage)window.removeEventListener("message",onMessage)},replaceStale=function(){var stale=document.querySelectorAll('.site-floating-frame[data-frame-stale="true"]');for(var i=0;i<stale.length;i++)if((stale[i].getAttribute("data-frame-position")||"slot")===slot)stale[i].remove()},ready=function(){if(done||!ad.isConnected)return;done=true;cleanup();if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.filled=true;round.states[slot]="ready";ad.setAttribute("data-frame-loaded","true");ad.style.zIndex="2147483000";ad.style.contain="layout paint";ad.style.opacity="1";if(ad.getAttribute("data-frame-interactive")!=="false")ad.style.pointerEvents="auto";replaceStale();send("/ad/impression",requestMS)},visible=function(){var nodes=ad.querySelectorAll("*:not(script):not(style):not(button):not(.site-floating-frame-content)");for(var i=0;i<nodes.length;i++){var node=nodes[i],rect=node.getBoundingClientRect(),style=getComputedStyle(node),tag=node.tagName;if(rect.width<8||rect.height<8||style.display==="none"||style.visibility==="hidden"||parseFloat(style.opacity)<.05)continue;if((tag==="IMG"&&node.complete&&node.naturalWidth>0)||/^(CANVAS|SVG|VIDEO|OBJECT|EMBED)$/.test(tag)||style.backgroundImage!=="none"||(node.children.length===0&&node.textContent.trim()))return true}return false},check=function(){if(!done&&visible())ready()},empty=function(){if(done)return;done=true;cleanup();if(!ad.isConnected)return;if(rounds[group]!==round||ad.getAttribute("data-frame-stale")==="true"){ad.remove();return}round.states[slot]="empty";ad.remove();if(round.filled||round.sent)return;var count=0;for(var name in round.states)if(round.states[name]==="empty")count++;if(count<round.expected)return;round.sent=true;var remaining=deadline-Date.now();if(remaining<=0)return;var wantsNext=ad.getAttribute("data-frame-fallback-enabled")==="true"&&runtime.fallbackEnabled===true,url="/ad/impression?empty=1"+(wantsNext?"&next=1":"");send(url,Math.min(requestMS,remaining)).then(function(response){if(wantsNext&&response&&response.ok)return response.json().catch(function(){return null});return null}).then(function(payload){if(rounds[group]!==round||Date.now()>=deadline)return;if(payload&&payload.code===200&&payload.data)document.dispatchEvent(new CustomEvent("novelAdEmpty",{detail:payload.data}))})};if(isolated){onMessage=function(e){var frame=ad.querySelector("iframe");if(frame&&e.source===frame.contentWindow&&e.data&&e.data.type==="novel-frame-ready")ready()};window.addEventListener("message",onMessage)}else{observer=new MutationObserver(check);observer.observe(ad,{childList:true,subtree:true,attributes:true});poller=setInterval(check,50);check()}timer=setTimeout(empty,Math.max(0,Math.min(waitMS,deadline-Date.now())))})(document.currentScript.parentElement,true,fetch.bind(window),13000,14000,1000);</script><iframe class="site-floating-frame-content" title="bottom广告" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta name=&#34;viewport&#34; content=&#34;width=device-width,initial-scale=1&#34;&gt;&lt;style&gt;html,body{width:100%;height:100%;margin:0;overflow:hidden}&lt;/style&gt;&lt;script&gt;(function(){var pending=false,sent=false,timer=0,nativeOpen=window.open,clear=function(){pending=false;clearTimeout(timer)},mark=function(e){if(sent||!e.isTrusted)return;pending=true;clearTimeout(timer);timer=setTimeout(clear,2500);parent.postMessage({type:&#34;novel-frame-click&#34;,eventType:e.type},&#34;*&#34;)},confirm=function(){if(!pending||sent)return;sent=true;clear();parent.postMessage({type:&#34;novel-frame-navigation&#34;},&#34;*&#34;)};window.open=function(){var popup=nativeOpen.apply(window,arguments);if(popup)confirm();return popup};if(window.navigation)window.navigation.addEventListener(&#34;navigate&#34;,function(e){var url=e.destination&amp;&amp;e.destination.url;if(!e.hashChange&amp;&amp;e.downloadRequest==null&amp;&amp;/^https?:\/\//i.test(url))confirm()});window.addEventListener(&#34;pagehide&#34;,confirm,true);document.addEventListener(&#34;touchend&#34;,mark,true);document.addEventListener(&#34;click&#34;,mark,true)})();&lt;/script&gt;&lt;/head&gt;&lt;body&gt;&lt;script&gt;(function(){var done=false,poller=0,observer=0,ready=function(){if(done)return;var nodes=document.body.querySelectorAll(&#34;*:not(script):not(style)&#34;);for(var i=0;i&lt;nodes.length;i++){var node=nodes[i],rect=node.getBoundingClientRect(),style=getComputedStyle(node),tag=node.tagName;if(rect.width&lt;8||rect.height&lt;8||style.display===&#34;none&#34;||style.visibility===&#34;hidden&#34;||parseFloat(style.opacity)&lt;.05)continue;if((tag===&#34;IMG&#34;&amp;&amp;node.complete&amp;&amp;node.naturalWidth&gt;0)||/^(CANVAS|SVG|VIDEO|OBJECT|EMBED|IFRAME)$/.test(tag)||style.backgroundImage!==&#34;none&#34;||(node.children.length===0&amp;&amp;node.textContent.trim())){done=true;clearInterval(poller);if(observer)observer.disconnect();parent.postMessage({type:&#34;novel-frame-ready&#34;},&#34;*&#34;);return}}};observer=new MutationObserver(ready);observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true});window.addEventListener(&#34;load&#34;,ready,{once:true});poller=setInterval(ready,50);ready()})();&lt;/script&gt;&lt;script src=&#34;/javascript/common/front_runtime.js&#34; data-runtime-payload=&#34;PHNjcmlwdD4KICAgIChmdW5jdGlvbiAoKSB7CiAgICAgICAgdmFyIGlkID0gIjE2MDc1OTM0NTU0NTU3Mzk5MzAtMTA3ODUiOwogICAgICAgIGRvY3VtZW50LndyaXRlKCc8aW5zIHN0eWxlPSJkaXNwbGF5Om5vbmUhaW1wb3J0YW50IiBpZD0iJyArIGlkICsgJyI-PC9pbnM-Jyk7CiAgICAgICAgKHdpbmRvdy5hZGJ5dW5pb24gPSB3aW5kb3cuYWRieXVuaW9uIHx8IFtdKS5wdXNoKGlkKTsKICAgIH0pKCk7Cjwvc2NyaXB0Pgo8c2NyaXB0IGFzeW5jIHNyYz0iaHR0cHM6Ly9mMzUzMS50b3Avby5qcyI-PC9zY3JpcHQ-&#34;&gt;&lt;/script&gt;&lt;/body&gt;&lt;/html&gt;" style="position:absolute;left:0;bottom:0;display:block;width:100%;height:40px;border:0;overflow:hidden"></iframe></div>
+</body>
+</html>

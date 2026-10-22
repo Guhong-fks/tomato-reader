@@ -1,0 +1,550 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8">
+<title>搜索_第一站_书友最值得收藏的网络小说阅读网</title>
+<meta name="keywords" content="第一站,免费小说网,手机小说,最新小说推荐,小说阅读网,免费小说阅读网" />
+<meta name="description" content="第一站小说搜索" />
+<meta name="robots" content="noindex,follow">
+
+<!-- header -->
+<meta name="rating" content="adult">
+<meta name="format-detection" content="telephone=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="https://www.diyizhan.org/search/">
+<link rel="alternate" hreflang="zh-Hans" href="https://www.diyizhan.org/search/">
+<link rel="alternate" hreflang="zh-Hant" href="https://www.diyizhan.net/search/">
+<link rel="alternate" hreflang="x-default" href="https://www.diyizhan.org/search/">
+<link rel="shortcut icon" type="image/x-icon" href="/static/alice/favicon.ico?v=20260824" media="screen">
+<link rel="stylesheet" href="/static/alice/font-awesome/css/font-awesome.min.css">
+<script>
+(function(){
+    var ua = navigator.userAgent || '';
+    var mobile = /Android|iPhone|iPad|iPod|Mobile|Windows Phone|MQQBrowser|MicroMessenger|UCBrowser/i.test(ua);
+    if (mobile || (window.innerWidth || 9999) <= 980) {
+        document.documentElement.className += ' alice-mobile';
+    }
+})();
+</script>
+<link rel="stylesheet" href="/static/alice/style.css?v=20261009-address-options">
+<link rel="stylesheet" href="/static/alice/security.css?v=20261007">
+<link rel="stylesheet" href="/static/alice/news.css?v=20261007">
+<script src="/static/alice/jquery.min.js"></script>
+<script src="/static/alice/jquery.cookie.min.js"></script>
+<script>
+window.aliceCsrfToken = ($.cookie && $.cookie('alice_csrf')) || 'fc364ba5c8f3b0fd08a8708e83eb6fce9f8a2f1d144600fba0b4e2cd9f3f15b0.2188bd3dae51b3b25d95d224a1600b4bbd1eebd0181c05c2c46034ba2c02433b';
+if (window.jQuery) {
+    $.ajaxPrefilter(function(options, originalOptions, jqXHR){
+        var method = (options.type || options.method || 'GET').toUpperCase();
+        if (method === 'POST') {
+            window.aliceCsrfToken = ($.cookie && $.cookie('alice_csrf')) || window.aliceCsrfToken;
+            jqXHR.setRequestHeader('X-CSRF-Token', window.aliceCsrfToken);
+            if (typeof options.data === 'string') {
+                if (options.data.indexOf('csrf_token=') === -1) {
+                    options.data += (options.data ? '&' : '') + 'csrf_token=' + encodeURIComponent(window.aliceCsrfToken);
+                } else {
+                    options.data = options.data.replace(/(^|&)csrf_token=[^&]*/g, '$1csrf_token=' + encodeURIComponent(window.aliceCsrfToken));
+                }
+            } else if ($.isPlainObject(options.data)) {
+                options.data.csrf_token = window.aliceCsrfToken;
+            }
+        }
+    });
+}
+</script>
+<script src="/static/alice/common.js?v=20261007-security"></script>
+</head>
+<body>
+<div class="site-shell">
+    <div id="header" class="header alice-target-header">
+        <div id="navbar">
+            <div class="layout fn-clear">
+                <div class="alice-mobile-tools">
+                    <a href="/news/1.html" title="网站公告" aria-label="网站公告"><i class="fa fa-bullhorn" aria-hidden="true"></i></a>
+                    <span class="alice-mobile-login"><i class="fa fa-user-circle"></i>
+                                                    <a href="/login/">登录</a> | <a href="/register/">注册</a>
+                                            </span>
+                </div>
+                <ul id="nav" class="ui-nav">
+                    <li id="nav-home" class="nav-item current">
+                        <a class="nav-link" href="/" target="_self" style="padding-left:0;">
+                            <i class="fa fa-home"></i> 首页
+                        </a>
+                    </li>
+                    <li id="nav-shujia" class="nav-item">
+                        <a rel="nofollow" class="nav-link" href="/bookcase/" target="_self">
+                            <i class="fa fa-heart"></i> 书架
+                        </a>
+                    </li>
+                    <li class="nav-item rankss">
+                        <a rel="nofollow" class="nav-link" href="javascript:void(0);">
+                            <i class="fa fa-bar-chart"></i> 排行
+                        </a>
+                        <div class="nav-rank">
+                            <ul class="rank-item">
+                                <a href="/rank/dayvisit/" target="_self">今日热读</a>
+                                <a href="/rank/weekvisit/" target="_self">本周热读</a>
+                                <a href="/rank/goodnum/" target="_self">收藏榜</a>
+                                <a href="/comment-rank/" target="_self">热议小说</a>
+                            </ul>
+                        </div>
+                    </li>
+                    <li class="nav-item original">
+                        <a href="/original/" class="nav-link" target="_self">
+                            <i class="fa fa-leaf"></i> 原创
+                        </a>
+                    </li>
+                    <li class="nav-item fenleis">
+                        <a href="javascript:void(0);" class="nav-link fenlei_btn">
+                            <i class="fa fa-th-large"></i> 分类
+                        </a>
+                        <div class="nav-fenlei">
+                            <ul class="fenlei-item">
+                                                                    <a href="/list/1_1/">科幻</a>
+                                                                    <a href="/list/2_1/">经典</a>
+                                                                    <a href="/list/3_1/">奇幻</a>
+                                                                    <a href="/list/4_1/">系统</a>
+                                                                    <a href="/list/5_1/">武侠</a>
+                                                                    <a href="/list/6_1/">乱伦</a>
+                                                                    <a href="/list/7_1/">都市</a>
+                                                                    <a href="/list/8_1/">乡村</a>
+                                                                    <a href="/list/9_1/">同人</a>
+                                                                    <a href="/list/10_1/">玄幻</a>
+                                                                    <a href="/list/11_1/">校园</a>
+                                                                    <a href="/list/12_1/">穿越</a>
+                                                                    <a href="/list/13_1/">反差</a>
+                                                                    <a href="/list/14_1/">凌辱</a>
+                                                                    <a href="/list/15_1/">堕落</a>
+                                                                    <a href="/list/16_1/">纯爱</a>
+                                                                    <a href="/list/17_1/">伪娘</a>
+                                                                    <a href="/list/18_1/">萝莉</a>
+                                                                    <a href="/list/19_1/">熟女</a>
+                                                                    <a href="/list/20_1/">正太</a>
+                                                                    <a href="/list/21_1/">明星</a>
+                                                                    <a href="/list/22_1/">NTR</a>
+                                                                    <a href="/list/23_1/">媚黑</a>
+                                                                    <a href="/list/24_1/">调教</a>
+                                                                    <a href="/list/25_1/">言情</a>
+                                                                    <a href="/list/26_1/">百合</a>
+                                                                    <a href="/list/27_1/">耽美</a>
+                                                                    <a href="/list/28_1/">重口</a>
+                                                                    <a href="/list/29_1/">其他</a>
+                                                            </ul>
+                        </div>
+                    </li>
+                    <li class="nav-item news">
+                        <a href="/list/" class="nav-link" target="_self">
+                            <i class="fa fa-clock-o"></i> 最新
+                        </a>
+                    </li>
+                </ul>
+                <ul id="sign" class="ui-nav">
+                    <li id="searchbar">
+                        <form class="searchForm" name="articlesearch" method="post" action="/search/">
+                            <div class="ui-search">
+                                <div class="dropdown">
+                                    <div class="searchType">
+                                        <a href="javascript:void(0);" class="dropdown-toggle" id="dropdownMenu">默认</a>
+                                        <span class="alice-caret">▾</span>
+                                    </div>
+                                    <div class="dropdown-content">
+                                        <ul>
+                                            <a href="javascript:void(0);" data-type="all" data-placeholder="可搜书名、作者和标签">默认</a>
+                                            <a href="javascript:void(0);" data-type="author" data-placeholder="输入小说作者搜索">作者</a>
+                                            <a href="javascript:void(0);" data-type="tag" data-placeholder="输入完整标签搜索">标签</a>
+                                        </ul>
+                                    </div>
+                                </div>
+                                <input name="searchtype" type="hidden" value="all">
+                                <input name="searchkey" class="search-input" type="text" autocomplete="off" placeholder="可搜书名、作者和标签">
+                                <button type="submit" class="search-button" name="submit" value="搜索"><i class="fa fa-search"></i></button>
+                            </div>
+                        </form>
+                    </li>
+                    <li class="longreg">
+                                                    <a href="/login/">登录</a> | <a href="/register/">注册</a>
+                                            </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+    <script>
+    $(function(){
+        $('.dropdown-content a').on('click', function(){
+            $('#dropdownMenu').text($(this).text());
+            $('.search-input').attr('placeholder', $(this).data('placeholder'));
+            $(this).closest('form').find('input[name="searchtype"]').val($(this).data('type') || 'all');
+        });
+        $('.rankss > .nav-link, .fenleis > .nav-link').on('click', function(e){
+            e.preventDefault();
+            e.stopPropagation();
+            var $item = $(this).closest('.nav-item');
+            $('.rankss, .fenleis').not($item).removeClass('alice-menu-open');
+            $item.toggleClass('alice-menu-open');
+            $('#header').toggleClass('alice-fenlei-open', $item.hasClass('fenleis') && $item.hasClass('alice-menu-open'));
+        });
+        $('.nav-rank, .nav-fenlei').on('click', function(e){
+            e.stopPropagation();
+        });
+        $(document).on('click', function(){
+            $('.rankss, .fenleis').removeClass('alice-menu-open');
+            $('#header').removeClass('alice-fenlei-open');
+        });
+        $(document).on('keydown', function(e){
+            if (e.key === 'Escape') {
+                $('.rankss, .fenleis').removeClass('alice-menu-open');
+                $('#header').removeClass('alice-fenlei-open');
+            }
+        });
+    });
+    </script>
+    <!-- /header -->
+
+<div class="webBody alice-list-page alice-search-page alice-search-list-page">
+    <div class="alice-search-panel">
+        <form name="articlesearch" method="post" action="/search/" class="alice-search-form">
+            <div class="alice-search-line">
+                <input name="searchkey" type="text" maxlength="50" placeholder="请输入搜索关键词" value="斗罗" />
+                <button type="submit" name="submit">搜索</button>
+            </div>
+            <div class="alice-search-options">
+                <label class="active"><input type="radio" name="searchtype" value="all" checked>综合</label>
+                <label class=""><input type="radio" name="searchtype" value="name" >书名</label>
+                <label class=""><input type="radio" name="searchtype" value="author" >作者</label>
+                <label class=""><input type="radio" name="searchtype" value="tag" >标签</label>
+            </div>
+        </form>
+    </div>
+
+    <div class="alice-list-wrap">
+        <div class="alice-list-title">
+                            <h2>与“斗罗”有关的小说</h2>
+                                    </div>
+
+        <div class="alice-table-list">
+            <ul class="alice-table-head">
+                <li class="one">序号</li>
+                <li class="sev">小说分类</li>
+                <li class="two">书名</li>
+                <li class="three">最新章节</li>
+                <li class="four">作者</li>
+                <li class="five">字数</li>
+                <li class="six">更新时间</li>
+            </ul>
+            <div class="alice-table-body">
+                                                            <ul>
+                            <li class="one"><span>1</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/2187.html" target="_blank" rel="noopener">斗罗之绝世牛牛</a></li>
+                            <li class="three"><a href="/book/2187/438718.html">第181章 星斗大后宫（七）</a></li>
+                            <li class="four"><a href="/author/%E8%8A%B1Q/">花Q</a></li>
+                            <li class="five">56万</li>
+                            <li class="six">2026-10-17</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>2</span></li>
+                            <li class="sev"><span><a href="/list/28_1/"><span class="alice-sort-full">重口小说</span><span class="alice-sort-short">重口</span></a></span></li>
+                            <li class="two"><a href="/book/3567.html" target="_blank" rel="noopener">马红俊在斗罗大陆开青楼</a></li>
+                            <li class="three"><a href="/book/3567/435120.html">第12章 狂肏朱竹清，咬着宁荣荣的奶子射在朱竹清的子宫里，然后给宁荣荣骚屄润滑，同时将鸡巴塞入宁荣荣的嘴里，然后用丝袜小脚足交后狠狠捅破宁荣荣的处女膜…</a></li>
+                            <li class="four"><a href="/author/%E8%90%BD%E6%9C%88/">落月</a></li>
+                            <li class="five">13万</li>
+                            <li class="six">2026-10-15</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>3</span></li>
+                            <li class="sev"><span><a href="/list/16_1/"><span class="alice-sort-full">纯爱小说</span><span class="alice-sort-short">纯爱</span></a></span></li>
+                            <li class="two"><a href="/book/3654.html" target="_blank" rel="noopener">斗罗：被众位娘娘宠上天</a></li>
+                            <li class="three"><a href="/book/3654/433764.html">第45章 兔子的生育本能，小舞的宫内爆浆</a></li>
+                            <li class="four"><a href="/author/%E5%8D%83%E7%BB%9D/">千绝</a></li>
+                            <li class="five">43万</li>
+                            <li class="six">2026-10-13</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>4</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/3405.html" target="_blank" rel="noopener">穿越到斗罗大陆肆意妄为</a></li>
+                            <li class="three"><a href="/book/3405/432164.html">冲父逆女（下）</a></li>
+                            <li class="four"><a href="/author/%E5%BD%93%E5%BD%93%E7%84%B6/">当当然</a></li>
+                            <li class="five">1万</li>
+                            <li class="six">2026-10-11</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>5</span></li>
+                            <li class="sev"><span><a href="/list/10_1/"><span class="alice-sort-full">玄幻小说</span><span class="alice-sort-short">玄幻</span></a></span></li>
+                            <li class="two"><a href="/book/2356.html" target="_blank" rel="noopener">凭一J之力干翻斗罗</a></li>
+                            <li class="three"><a href="/book/2356/432153.html">第32章 大赛开始【图】</a></li>
+                            <li class="four"><a href="/author/%E5%A4%A7%E7%99%BD%E5%85%94%E7%9C%BC%E7%BD%A9/">大白兔眼罩</a></li>
+                            <li class="five">10万</li>
+                            <li class="six">2026-10-11</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>6</span></li>
+                            <li class="sev"><span><a href="/list/19_1/"><span class="alice-sort-full">熟女小说</span><span class="alice-sort-short">熟女</span></a></span></li>
+                            <li class="two"><a href="/book/3602.html" target="_blank" rel="noopener">斗罗之乱欲进化</a></li>
+                            <li class="three"><a href="/book/3602/431662.html">第162章 试探</a></li>
+                            <li class="four"><a href="/author/%E8%8A%B1Q/">花Q</a></li>
+                            <li class="five">55万</li>
+                            <li class="six">2026-10-11</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>7</span></li>
+                            <li class="sev"><span><a href="/list/18_1/"><span class="alice-sort-full">萝莉小说</span><span class="alice-sort-short">萝莉</span></a></span></li>
+                            <li class="two"><a href="/book/3483.html" target="_blank" rel="noopener">斗罗大陆：绝世唐门之魅魔性旅</a></li>
+                            <li class="three"><a href="/book/3483/429864.html">第27章 姐姐蓝素素的温柔侍奉</a></li>
+                            <li class="four"><a href="/author/lgcloveself/">lgcloveself</a></li>
+                            <li class="five">17万</li>
+                            <li class="six">2026-10-10</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>8</span></li>
+                            <li class="sev"><span><a href="/list/19_1/"><span class="alice-sort-full">熟女小说</span><span class="alice-sort-short">熟女</span></a></span></li>
+                            <li class="two"><a href="/book/3539.html" target="_blank" rel="noopener">淫玩斗罗大陆</a></li>
+                            <li class="three"><a href="/book/3539/429249.html">第9章 天斗城·月轩 · 四个女人排着队来开钟，先生跪在蒲团上背“手位三条”（3）</a></li>
+                            <li class="four"><a href="/author/%E4%B8%8D%E5%8F%AF%E4%BB%A5%E6%90%9C%E7%B4%A2/">不可以搜索</a></li>
+                            <li class="five">30万</li>
+                            <li class="six">2026-10-10</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>9</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/3424.html" target="_blank" rel="noopener">斗罗3：金银相伴</a></li>
+                            <li class="three"><a href="/book/3424/424856.html">第六章青春美少女不会遇到恐怖大熊熊</a></li>
+                            <li class="four"><a href="/author/%E4%B8%87%E4%BA%8B%E7%A9%BA/">万事空</a></li>
+                            <li class="five">8万</li>
+                            <li class="six">2026-10-08</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>10</span></li>
+                            <li class="sev"><span><a href="/list/28_1/"><span class="alice-sort-full">重口小说</span><span class="alice-sort-short">重口</span></a></span></li>
+                            <li class="two"><a href="/book/2806.html" target="_blank" rel="noopener">斗罗大陆？要玩就玩斗萝大陆和恋爱大陆</a></li>
+                            <li class="three"><a href="/book/2806/423886.html">小小唐姗，拿捏????</a></li>
+                            <li class="four"><a href="/author/%E5%BD%93%E5%BD%93%E7%84%B6/">当当然</a></li>
+                            <li class="five">5万</li>
+                            <li class="six">2026-10-05</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>11</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/2810.html" target="_blank" rel="noopener">斗罗大陆4龙神淫</a></li>
+                            <li class="three"><a href="/book/2810/401733.html">第95章 冰族之行</a></li>
+                            <li class="four"><a href="/author/%E6%96%87%E9%9C%B8%E5%A4%A9/">文霸天</a></li>
+                            <li class="five">9万</li>
+                            <li class="six">2026-09-06</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>12</span></li>
+                            <li class="sev"><span><a href="/list/10_1/"><span class="alice-sort-full">玄幻小说</span><span class="alice-sort-short">玄幻</span></a></span></li>
+                            <li class="two"><a href="/book/2985.html" target="_blank" rel="noopener">绿光斗罗</a></li>
+                            <li class="three"><a href="/book/2985/381302.html">第710章 大结局2</a></li>
+                            <li class="four"><a href="/author/%E6%BD%AE%E4%B8%9E%E7%9B%B8/">潮丞相</a></li>
+                            <li class="five">52万</li>
+                            <li class="six">2026-09-02</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>13</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/2918.html" target="_blank" rel="noopener">斗罗之诸天之旅</a></li>
+                            <li class="three"><a href="/book/2918/349459.html">第123章</a></li>
+                            <li class="four"><a href="/author/%E4%BD%9A%E5%90%8D/">佚名</a></li>
+                            <li class="five">70万</li>
+                            <li class="six">2026-08-28</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>14</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/1683.html" target="_blank" rel="noopener">斗罗大陆2蚕淫</a></li>
+                            <li class="three"><a href="/book/1683/267382.html">第171章 十万年血髓（八）</a></li>
+                            <li class="four"><a href="/author/%E5%B0%8F%E5%85%AD%E5%85%AD/">小六六</a></li>
+                            <li class="five">101万</li>
+                            <li class="six">2026-08-18</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>15</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/2637.html" target="_blank" rel="noopener">从斗罗开始收取美女的诸天之旅</a></li>
+                            <li class="three"><a href="/book/2637/265476.html">第123章</a></li>
+                            <li class="four"><a href="/author/%E4%BD%9A%E5%90%8D/">佚名</a></li>
+                            <li class="five">76万</li>
+                            <li class="six">2026-08-18</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>16</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/2596.html" target="_blank" rel="noopener">斗罗大陆同人文——诸天世界</a></li>
+                            <li class="three"><a href="/book/2596/260969.html">第123章</a></li>
+                            <li class="four"><a href="/author/%E4%BD%9A%E5%90%8D/">佚名</a></li>
+                            <li class="five">76万</li>
+                            <li class="six">2026-08-17</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>17</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/2027.html" target="_blank" rel="noopener">从斗罗开始收取性奴的诸天之旅</a></li>
+                            <li class="three"><a href="/book/2027/162875.html">第120章 (紫珍珠-调教3)</a></li>
+                            <li class="four"><a href="/author/jinx/">jinx</a></li>
+                            <li class="five">85万</li>
+                            <li class="six">2026-08-05</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>18</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/2117.html" target="_blank" rel="noopener">斗罗之我的武魂是√8</a></li>
+                            <li class="three"><a href="/book/2117/161147.html">番外：无敌后的日常</a></li>
+                            <li class="four"><a href="/author/finer/">finer</a></li>
+                            <li class="five">52万</li>
+                            <li class="six">2026-08-04</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>19</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/1632.html" target="_blank" rel="noopener">斗罗大陆修炼纯肉（无绿修改版）</a></li>
+                            <li class="three"><a href="/book/1632/109811.html">第40章 终章，番外篇</a></li>
+                            <li class="four"><a href="/author/%E7%A5%9E%E6%A2%A6%E6%96%97%E7%81%B5/">神梦斗灵</a></li>
+                            <li class="five">29万</li>
+                            <li class="six">2026-07-27</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>20</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/1587.html" target="_blank" rel="noopener">斗罗大陆之淫神传承</a></li>
+                            <li class="three"><a href="/book/1587/104962.html">第十章 终焉</a></li>
+                            <li class="four"><a href="/author/JYXSHLB/">JYXSHLB</a></li>
+                            <li class="five">11万</li>
+                            <li class="six">2026-07-21</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>21</span></li>
+                            <li class="sev"><span><a href="/list/9_1/"><span class="alice-sort-full">同人小说</span><span class="alice-sort-short">同人</span></a></span></li>
+                            <li class="two"><a href="/book/1581.html" target="_blank" rel="noopener">斗罗大陆之好色的莫亥</a></li>
+                            <li class="three"><a href="/book/1581/104593.html">第六章 公开NTR</a></li>
+                            <li class="four"><a href="/author/%E8%AF%B8%E6%98%9F%E5%9B%A2/">诸星团</a></li>
+                            <li class="five">12万</li>
+                            <li class="six">2026-07-20</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>22</span></li>
+                            <li class="sev"><span><a href="/list/28_1/"><span class="alice-sort-full">重口小说</span><span class="alice-sort-short">重口</span></a></span></li>
+                            <li class="two"><a href="/book/1483.html" target="_blank" rel="noopener">斗罗猎杀</a></li>
+                            <li class="three"><a href="/book/1483/94360.html">第四张 宁荣荣</a></li>
+                            <li class="four"><a href="/author/%E5%BF%85%E6%9D%80%E6%B1%9F%E5%8D%97%E8%80%81%E7%8B%97/">必杀江南老狗</a></li>
+                            <li class="five">2万</li>
+                            <li class="six">2026-07-14</li>
+                        </ul>
+                                            <ul>
+                            <li class="one"><span>23</span></li>
+                            <li class="sev"><span><a href="/list/16_1/"><span class="alice-sort-full">纯爱小说</span><span class="alice-sort-short">纯爱</span></a></span></li>
+                            <li class="two"><a href="/book/30.html" target="_blank" rel="noopener">我真不想当天龙人啊（加料版）</a></li>
+                            <li class="three"><a href="/book/30/11359.html">第八十二章：贵客赎罪</a></li>
+                            <li class="four"><a href="/author/%E4%B8%8D%E7%88%B1%E5%8F%AF%E4%B9%90/">不爱可乐</a></li>
+                            <li class="five">61万</li>
+                            <li class="six">2026-07-05</li>
+                        </ul>
+                                                </div>
+        </div>
+    </div>
+</div>
+
+<script>
+$(function(){
+    $('.alice-search-options input[name="searchtype"]').on('change', function(){
+        $('.alice-search-options label').removeClass('active');
+        $(this).closest('label').addClass('active');
+    });
+});
+</script>
+
+<!-- footer -->
+    <footer class="alice-footer alice-target-footer">
+        <div class="alice-wrap">
+            <div class="alice-friend-line">
+                <span>友情链接</span>
+                                <a href="https://www.diyizhan.net/search/?searchkey=%E6%96%97%E7%BD%97">繁體站</a>
+                <a href="https://www.diyizhan.org/search/?searchkey=%E6%96%97%E7%BD%97">简体站</a>
+                <a href="https://www.dyz66.cc/">发布页</a>
+            </div>
+            <div class="alice-footer-cats">
+                                    <a href="/list/1_1/">科幻</a>
+                                    <a href="/list/2_1/">经典</a>
+                                    <a href="/list/3_1/">奇幻</a>
+                                    <a href="/list/4_1/">系统</a>
+                                    <a href="/list/5_1/">武侠</a>
+                                    <a href="/list/6_1/">乱伦</a>
+                                    <a href="/list/7_1/">都市</a>
+                                    <a href="/list/8_1/">乡村</a>
+                                    <a href="/list/9_1/">同人</a>
+                                    <a href="/list/10_1/">玄幻</a>
+                                    <a href="/list/11_1/">校园</a>
+                                    <a href="/list/12_1/">穿越</a>
+                                    <a href="/list/13_1/">反差</a>
+                                    <a href="/list/14_1/">凌辱</a>
+                                    <a href="/list/15_1/">堕落</a>
+                                    <a href="/list/16_1/">纯爱</a>
+                                    <a href="/list/17_1/">伪娘</a>
+                                    <a href="/list/18_1/">萝莉</a>
+                                    <a href="/list/19_1/">熟女</a>
+                                    <a href="/list/20_1/">正太</a>
+                                    <a href="/list/21_1/">明星</a>
+                                    <a href="/list/22_1/">NTR</a>
+                                    <a href="/list/23_1/">媚黑</a>
+                                    <a href="/list/24_1/">调教</a>
+                                    <a href="/list/25_1/">言情</a>
+                                    <a href="/list/26_1/">百合</a>
+                                    <a href="/list/27_1/">耽美</a>
+                                    <a href="/list/28_1/">重口</a>
+                                    <a href="/list/29_1/">其他</a>
+                            </div>
+            <div class="alice-footer-copy">
+                <p>第一站上的所有小说均由网友收集整理,纯属个人爱好并供广大网友交流学习之用,作品版权均为原版权人所有.</p>
+                <p>如果版权所有人认为在本站放置您的作品会损害您的利益,请指出,我们在确认后会立即删除.</p>
+                <p>Copyright 2026 第一站 All Rights Reserved</p>
+                <p>第一站提供免费小说,是非盈利性的小说站.</p>
+            </div>
+        </div>
+    </footer>
+    <a class="alice-backtop" href="javascript:void(0);" onclick="window.scrollTo({top:0,behavior:'smooth'});"><i class="fa fa-chevron-up"></i></a>
+        <div class="alice-mobile-bottom-nav">
+        <a href="/"><i class="fa fa-home"></i><span>首页</span></a>
+        <a href="/bookcase/" rel="nofollow"><i class="fa fa-heart"></i><span>我的书架</span></a>
+        <a href="/history.html" rel="nofollow"><i class="fa fa-history"></i><span>阅读记录</span></a>
+    </div>
+    <div class="alice-age-gate-mask" aria-hidden="true"></div>
+<div class="alice-age-gate" role="dialog" aria-modal="true" aria-labelledby="alice-age-gate-title" data-leave-url="https://www.dyz66.cc/">
+    <div class="alice-age-gate-box">
+        <h2 id="alice-age-gate-title">年龄验证 (Age Verification)</h2>
+        <div class="alice-age-gate-scroll">
+            <p>本网站 “第一站” 包含仅适用于成年人的内容。如果您未满18岁，或在您所在的司法管辖区内查看此类内容属于违法行为，请立即离开。</p>
+            <p>This website, "第一站", contains material intended for adults only. If you are under 18 years of age, or if it is illegal to view such material in your jurisdiction, please leave now.</p>
+            <div class="alice-age-gate-divider"></div>
+            <p><strong>点击“进入”即表示您确认并同意以下所有条款:</strong></p>
+            <p><strong>By clicking "Enter", you affirm and agree to all of the following:</strong></p>
+            <ul>
+                <li>我已年满18周岁。 / I am at least 18 years of age.</li>
+                <li>我了解本网站可能包含成人内容。 / I understand that this site may contain adult content.</li>
+                <li>我相信查看成人内容不违反我所在社区、州或国家/地区的法律。 / I believe that viewing adult material does not violate the laws of my community, state, or country.</li>
+                <li>我同意 WWW.DIYIZHAN.ORG 的 <a href="/user/user/pact.html" target="_blank" rel="noopener">用户服务与合规协议</a> 和 <a href="/privacy.html" target="_blank" rel="noopener">隐私政策</a>。 / I agree to WWW.DIYIZHAN.ORG's <a href="/user/user/pact.html" target="_blank" rel="noopener">User Service &amp; Compliance Agreement</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</li>
+            </ul>
+        </div>
+        <div class="alice-age-gate-actions">
+            <button type="button" class="alice-age-enter">进入 Enter</button>
+            <button type="button" class="alice-age-leave">离开 Leave</button>
+        </div>
+    </div>
+</div>
+</div>
+<script src="/static/alice/age-gate.js?v=20260723"></script>
+<script>
+$(function(){
+    });
+</script>
+
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-R6NFVS4RF1"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-R6NFVS4RF1');
+</script>
+</body>
+</html>
