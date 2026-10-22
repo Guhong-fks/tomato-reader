@@ -26,6 +26,7 @@ export type BookReaderSession = {
   title: string;
   chapters: Array<{ title: string }>;
   loadChapter(index: number, textOffset?: number): Promise<BookReaderChapter>;
+  prefetchNextChapter?(index: number): void;
   loadNextTextWindow?(index: number, offset: number): Promise<ReaderTextWindow>;
 };
 

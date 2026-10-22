@@ -356,7 +356,7 @@ export default function ReaderScreen({
   const turnPage = useCallback((direction: 'previous' | 'next') => {
     if (closingRef.current || !pageTurnReady.current || pageTurnBusy.current || chapterBusy) return;
     const { viewportHeight, contentHeight, scrollY } = pageMetrics.current;
-    const pageHeight = Math.max(viewportHeight - 36, 240);
+    const pageHeight = Math.max(viewportHeight, 240);
     const maxScrollY = Math.max(0, contentHeight - viewportHeight);
     const atStart = scrollY <= 24;
     const atEnd = scrollY >= maxScrollY - 24;
@@ -411,6 +411,7 @@ export default function ReaderScreen({
   const toggleChrome = useCallback(() => setShowChrome((visible) => !visible), []);
   const gestureHandlers = useReaderGestures({
     allowSwipe: pageTurnMode === 'tap',
+    allowEdgeTap: pageTurnMode === 'tap',
     closingRef,
     getViewportWidth,
     onTurnPage: turnPage,

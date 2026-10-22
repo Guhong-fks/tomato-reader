@@ -30,6 +30,15 @@ test('reader edge taps turn pages and center taps toggle the reading menu', () =
   assert.equal(classifyReaderTouch(touch(360, 300)), 'next');
 });
 
+test('scroll mode never turns pages from edge taps but still allows the center menu', () => {
+  const { classifyReaderTouch } = loadReaderGestures();
+  const scrollTouch = (x) => ({ ...touch(x, 300), allowEdgeTap: false });
+
+  assert.equal(classifyReaderTouch(scrollTouch(40)), 'toggle-menu');
+  assert.equal(classifyReaderTouch(scrollTouch(360)), 'toggle-menu');
+  assert.equal(classifyReaderTouch(scrollTouch(200)), 'toggle-menu');
+});
+
 test('reader touch classification ignores vertical scrolling and long presses', () => {
   const { classifyReaderTouch } = loadReaderGestures();
   const verticalDrag = { ...touch(40, 300), end: { x: 44, y: 380, endedAt: 1150 } };

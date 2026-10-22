@@ -5,6 +5,7 @@ import { classifyReaderTouch } from './readerGestures';
 type ReaderTouchEvent = { nativeEvent: { pageX: number; pageY: number } };
 type ReaderGestureOptions = {
   allowSwipe: boolean;
+  allowEdgeTap: boolean;
   closingRef: MutableRefObject<boolean>;
   getViewportWidth(): number;
   onTurnPage(direction: 'previous' | 'next'): void;
@@ -13,6 +14,7 @@ type ReaderGestureOptions = {
 
 export function useReaderGestures({
   allowSwipe,
+  allowEdgeTap,
   closingRef,
   getViewportWidth,
   onTurnPage,
@@ -38,10 +40,11 @@ export function useReaderGestures({
       end: { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY, endedAt: Date.now() },
       width: getViewportWidth(),
       allowSwipe,
+      allowEdgeTap,
     });
     if (action === 'previous' || action === 'next') onTurnPage(action);
     else if (action === 'toggle-menu') onToggleMenu();
-  }, [allowSwipe, closingRef, getViewportWidth, onToggleMenu, onTurnPage]);
+  }, [allowEdgeTap, allowSwipe, closingRef, getViewportWidth, onToggleMenu, onTurnPage]);
 
   const onPageTouchCancel = useCallback(() => {
     touchStart.current = null;

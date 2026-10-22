@@ -5,9 +5,10 @@ export type ReaderTouchGesture = {
   end: { x: number; y: number; endedAt: number };
   width: number;
   allowSwipe: boolean;
+  allowEdgeTap: boolean;
 };
 
-export function classifyReaderTouch({ start, end, width, allowSwipe }: ReaderTouchGesture): ReaderTouchAction {
+export function classifyReaderTouch({ start, end, width, allowSwipe, allowEdgeTap = true }: ReaderTouchGesture): ReaderTouchAction {
   if (!Number.isFinite(width) || width <= 0 || start.x < 0 || start.x > width) return 'none';
 
   const deltaX = end.x - start.x;
@@ -19,7 +20,7 @@ export function classifyReaderTouch({ start, end, width, allowSwipe }: ReaderTou
   if (duration < 0 || duration > 350 || Math.abs(deltaX) > 18 || Math.abs(deltaY) > 18) return 'none';
 
   const edge = width * 0.34;
-  if (start.x <= edge) return 'previous';
-  if (start.x >= width - edge) return 'next';
+  if (allowEdgeTap && start.x <= edge) return 'previous';
+  if (allowEdgeTap && start.x >= width - edge) return 'next';
   return 'toggle-menu';
 }

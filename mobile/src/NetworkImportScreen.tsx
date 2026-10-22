@@ -227,6 +227,7 @@ export default function NetworkImportScreen({
       const controller = new AbortController();
       const book = entry.book;
       const reader = createOnlineReaderSession(book, entry.catalog.chapters, controller.signal);
+      reader.prefetchNextChapter?.(entry.chapterIndex);
       const readerBook: Book = {
         id: book.id, title: book.title, uri: book.resourceUrl ?? '', format: 'txt',
         createdAt: Date.now(), chapterCount: reader.chapters.length, officialBookId: book.id, readingMode: 'online',
