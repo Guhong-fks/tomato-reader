@@ -157,3 +157,19 @@ test('diyizhan chapter stops on pagination loops instead of returning partial te
   });
   await assert.rejects(api.nativeReaderChapter(BOOK, FIRST_CHAPTER, '备用'), /分页重复或过多/);
 });
+
+test('diyizhan follows labeled pager links and rejects conflicting or foreign pagers', () => {
+  const { source } = sourceApi(async () => { throw Error('no network'); });
+  const title = '第1章 寡妇尝淫欲，妖狐盗元阳';
+  // A labeled 下一页 without #linkNext is still followed when it targets the same chapter.
+  const noLinkNext = fixture('chapter.html').replace(' id="linkNext"', '');
+  const followed = source.parseDiyizhanChapter(noLinkNext, '1900', '134481', title);
+  assert.equal(followed.nextPageUrl, 'https://www.diyizhan.org/book/1900/134481_2.html');
+  // A 下一页 label pointing at a foreign chapter cannot confirm a complete chapter.
+  const foreign = fixture('chapter.html').replace('href="/book/1900/134481_2.html"', 'href="/book/1900/134482.html"');
+  assert.throws(() => source.parseDiyizhanChapter(foreign, '1900', '134481', title), /分页/);
+  // Conflicting pager targets are rejected.
+  const conflicting = fixture('chapter.html').replace('134481_2.html', '134481_3.html')
+    + '<a id="pagerExtra" href="/book/1900/134481_2.html">下一页</a>';
+  assert.throws(() => source.parseDiyizhanChapter(conflicting, '1900', '134481', title), /分页/);
+});

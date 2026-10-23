@@ -344,3 +344,42 @@ test('chapter title ignores login modal h1 and preserves the actual chapter h2 o
   assert.equal(chapter.title, '第六章 真正的页面章节');
   assert.ok(chapter.text.startsWith(body));
 });
+
+test('named content rules cover common novel-site and WordPress-family containers', () => {
+  const cases = [
+    ['<div class="showtxt">', '</div>'],
+    ['<div id="htmlContent">', '</div>'],
+    ['<article class="entry-content">', '</article>'],
+    ['<div class="txtnav">', '</div>'],
+  ];
+  for (const [open, close] of cases) {
+    const chapter = parser.parseWebChapter(`<h1>第一章 山路</h1>${open}<p>${prose}</p>${close}`,
+      'https://example.org/book/1.html', '备用');
+    assert.ok(chapter.text.includes('夜色渐深'), open);
+  }
+});
+
+test('ad watermark and bare URL lines are stripped from recognized prose', () => {
+  const html = `<h1>第一章 山路</h1><div id="content"><p>${prose}</p>
+    <p>一秒记住【本站域名】，精彩小说无弹窗免费阅读！</p>
+    <p>天才一秒记住本站地址：</p>
+    <p>本书来自 APP，最新章节：第一章 山路</p>
+    <p>https://www.example.com/books/1.html</p>
+    <p>www.example.com</p>
+    <p>手机用户请浏览 m.example.com 阅读</p></div>`;
+  const chapter = parser.parseWebChapter(html, 'https://example.org/book/1.html', '备用');
+  assert.ok(chapter.text.includes('夜色渐深'));
+  assert.ok(!chapter.text.includes('一秒记住'));
+  assert.ok(!chapter.text.includes('本书来自'));
+  assert.ok(!chapter.text.includes('example.com'));
+  assert.ok(!chapter.text.includes('手机用户请'));
+});
+
+test('a link-heavy named container loses to genuine prose containers', () => {
+  const links = `<a href="x.html">${'章节导航链接'.repeat(40)}</a>`;
+  const html = `<h1>第一章 山路</h1><div class="showtxt">${links.repeat(4)}</div>
+    <section class="unknown-reader"><p>${prose}</p></section>`;
+  const chapter = parser.parseWebChapter(html, 'https://example.org/book/1.html', '备用');
+  assert.ok(chapter.text.includes('夜色渐深'));
+  assert.ok(!chapter.text.includes('章节导航链接'));
+});

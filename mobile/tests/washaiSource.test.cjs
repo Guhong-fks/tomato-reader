@@ -168,3 +168,13 @@ test('washai chapter without readable body reports subscription requirement', as
   });
   await assert.rejects(api.nativeReaderChapter(BOOK, FIRST_CHAPTER, '第1章 一段残留的烙印'), /需要订阅/);
 });
+
+test('washai chapter refuses same-chapter pagination instead of truncating silently', () => {
+  const { source } = sourceApi(async () => { throw Error('no network'); });
+  const chapter = source.parseWashaiChapter(chapterHtml, BOOK_ID, '2039351400477281907', '第1章 一段残留的烙印');
+  assert.ok(chapter.text.length > 100);
+  const paged = chapterHtml.replace(
+    'href="/book/1262260513468565390/2039351400477281908.html" id="nextTopLink">下一章</a>',
+    'href="/book/1262260513468565390/2039351400477281907_2.html" id="nextTopLink">下一页</a>');
+  assert.throws(() => source.parseWashaiChapter(paged, BOOK_ID, '2039351400477281907', '第1章 一段残留的烙印'), /分页/);
+});

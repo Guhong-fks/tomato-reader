@@ -151,7 +151,8 @@ export function parseTianyaChapter(html: string, fallbackTitle: string): TianyaC
   let title = '';
   for (const candidate of candidates) {
     const paragraphs = elements(candidate, (node) => node.tag === 'p' && !hasExcludedAncestor(node, candidate));
-    const lines = paragraphs.map(paragraphText).flatMap((line) => line.split(/\n\s*\n/)).map((line) => line.trim()).filter((line) => line && !/^(?:上一章|下一章|目录|返回目录|回目录|手机阅读|加入书签)$/.test(line));
+    const lines = paragraphs.map(paragraphText).flatMap((line) => line.split(/\n\s*\n/)).map((line) => line.trim())
+      .filter((line) => line && !/^(?:上一章|下一章|上一页|下一页|下页|目录|返回目录|回目录|手机阅读|加入书签)$/.test(line));
     if (!lines.length) continue;
     body = lines.join('\n\n');
     const heading = elements(candidate, (node) => node.tag === 'h1' || node.tag === 'h2').map(textContent).find(Boolean);

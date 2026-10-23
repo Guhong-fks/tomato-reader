@@ -224,6 +224,7 @@ export function parseBiqugeChapter(html: string, rawBookId: string, rawChapterId
   const article = elements(root, (node) => node.tag === 'article')[0];
   const text = article ? bodyText(article).replace(/^第\(\d+\/\d+\)页$/gm, '').replace(/\n{3,}/g, '\n\n').trim() : '';
   if (!title || !text || badUnicode(title) || badUnicode(text)) throw new Error('章节标题或正文为空或含无效字符');
+  if (/验证码|正在验证浏览器|访问过于频繁|系统检测到异常/.test(text)) throw new Error('笔趣阁章节页被验证码或访问限制拦截');
   const nextPageUrl = paginationLink(root, rawBookId, rawChapterId);
   return nextPageUrl ? { title, text, nextPageUrl } : { title, text };
 }

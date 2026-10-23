@@ -153,3 +153,10 @@ test('chapter rejects empty or damaged text and validates raw IDs before parsing
   assert.throws(() => parser.parseBiqugeCatalog('<meta property="og:novel:book_name" content="书&#xFFFD;"><div class="book_list2"><a href="1.html">一</a></div>', '1_1346'));
   assert.throws(() => parser.parseBiqugeChapter('<h1>标题</h1><article>正文</article>', '1_1346/..', '1', '备用'));
 });
+
+test('chapter rejects verification and rate-limit interception pages', () => {
+  assert.throws(() => parser.parseBiqugeChapter(
+    '<h1>第一章 标题</h1><article>系统检测到异常访问，请输入验证码后再试。</article>', '1_1346', '1', '第一章 标题'), /验证码|拦截/);
+  assert.throws(() => parser.parseBiqugeChapter(
+    '<h1>第一章 标题</h1><article>正在验证浏览器，请稍候。</article>', '1_1346', '1', '第一章 标题'), /验证码|拦截/);
+});

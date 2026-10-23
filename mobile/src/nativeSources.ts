@@ -1,12 +1,8 @@
 import type { RemoteBook, RemoteCatalog, RemoteSource } from './tomatoApi';
 import type { DecodedReaderChapter } from './readerContent';
 import { sourceRef, splitSourceRef } from './sourceIdentity';
-import { createNativeSourceEngine, requestSourceText, type NativeSourceRule } from './nativeSourceEngine';
+import { createNativeSourceEngine, type NativeSourceRule } from './nativeSourceEngine';
 import { nativeSiteRules } from './nativeSourceRules';
-import { parseTianyaIndex, parseTianyaIndexPages, parseTianyaCatalog, parseTianyaChapter,
-  tianyaBookIdFromUrl, tianyaBookUrl, tianyaChapterUrl } from './tianyaParser';
-import { biqugeBookIdFromUrl, biqugeBookUrl, biqugeChapterUrl,
-  parseBiqugeSearch, parseBiqugeCatalog, parseBiqugeChapter } from './biqugeParser';
 import { webBookFromUrl, webBookCatalog, webReaderChapter } from './webNovelSources';
 import { aaatxtSearch, aaatxtCatalog, aaatxtChapter } from './aaatxtSource';
 import { ixdzs8Search, ixdzs8Catalog, ixdzs8Chapter } from './ixdzs8Source';
@@ -15,10 +11,11 @@ import { biquge345Search, biquge345Catalog, biquge345Chapter } from './biquge345
 import { shucheng51Search, shucheng51Catalog, shucheng51Chapter, shucheng51BookIdFromUrl } from './shucheng51Source';
 import { diyizhanSearch, diyizhanCatalog, diyizhanChapter } from './diyizhanSource';
 import { washaiSearch, washaiCatalog, washaiChapter } from './washaiSource';
+import { biquge5Search, biquge5Catalog, biquge5Chapter, biquge5BookIdFromUrl } from './biquge5Source';
+import { tianyabooksSearch, tianyabooksCatalog, tianyabooksChapter, tianyabooksBookIdFromUrl } from './tianyabooksSource';
 import type { SourceSearchStatus } from './tomatoApi';
 export type { SourceSearchStatus } from './tomatoApi';
 
-let tianyaIndex: { expires: number; books: RemoteBook[] } | undefined;
 const catalogCache = new Map<string, { expires: number; catalog: RemoteCatalog }>();
 
 function identity(ref: string): { site: string; raw: string } {
@@ -29,12 +26,6 @@ function identity(ref: string): { site: string; raw: string } {
   return parsed;
 }
 
-function book(raw: string, title: string, site: string, author = '', description = '', coverUrl = ''): RemoteBook {
-  const source = nativeSourceList.find((item) => item.id === site)!;
-  return { id: sourceRef(site, raw), title, author, description, coverUrl,
-    sourceId: site, sourceName: source.name };
-}
-
 export function nativeResolveBook(url: string): RemoteBook {
   let hostname = '';
   try { hostname = new URL(url).hostname.toLowerCase(); } catch { /* Let the generic URL validator report malformed links. */ }
@@ -42,111 +33,23 @@ export function nativeResolveBook(url: string): RemoteBook {
     throw new Error('番茄来源已移除；请粘贴其他来源的目录网址');
   }
   const resolved = sourceEngine.resolveBook(url);
-  if (resolved) return { ...book(resolved.raw, resolved.raw, resolved.site),
-    ...(resolved.resourceUrl ? { resourceUrl: resolved.resourceUrl } : {}) };
+  if (resolved) {
+    const source = nativeSourceList.find((item) => item.id === resolved.site)!;
+    return { id: sourceRef(resolved.site, resolved.raw), title: resolved.raw, author: '', description: '',
+      coverUrl: '', sourceId: resolved.site, sourceName: source.name,
+      ...(resolved.resourceUrl ? { resourceUrl: resolved.resourceUrl } : {}) };
+  }
   return webBookFromUrl(url);
-}
-
-function throwIfSearchCancelled(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new Error('搜索已取消');
-}
-
-async function searchBiquge5(keyword: string, signal?: AbortSignal): Promise<RemoteBook[]> {
-  const base = nativeSiteRules.biquge5.origin;
-  const html = await requestSourceText(`${base}/search.php?q=${encodeURIComponent(keyword)}`, signal, 25000, {}, '搜索已取消');
-  return parseBiqugeSearch(html)
-    .map((item) => book(item.rawId, item.title, 'biquge5', item.author, item.description, item.coverUrl));
-}
-
-async function searchTianya(keyword: string, signal?: AbortSignal): Promise<RemoteBook[]> {
-  if (!tianyaIndex || tianyaIndex.expires < Date.now()) {
-    const first = await requestSourceText(`${nativeSiteRules.tianyabooks.origin}/cn/`, signal, 25000, {}, '搜索已取消');
-    throwIfSearchCancelled(signal);
-    const entries = parseTianyaIndex(first);
-    for (const url of parseTianyaIndexPages(first)) {
-      const html = await requestSourceText(url, signal, 25000, {}, '搜索已取消');
-      throwIfSearchCancelled(signal);
-      const page = parseTianyaIndex(html);
-      if (!page.length) throw new Error('天涯索引分页没有返回有效条目，请重试');
-      entries.push(...page);
-    }
-    const unique = new Map(entries.map((entry) => [entry.rawId, entry]));
-    const books = [...unique.values()].map((item) => book(item.rawId, item.title, 'tianyabooks', item.author));
-    if (!books.length) throw new Error('天涯书库没有返回有效索引');
-    throwIfSearchCancelled(signal);
-    tianyaIndex = { expires: Date.now() + 10 * 60 * 1000, books };
-  }
-  throwIfSearchCancelled(signal);
-  const terms = keyword.normalize('NFKC').toLowerCase().trim().split(/[\s,，、;；:：|｜]+/);
-  return tianyaIndex.books.filter((item) => terms.every((term) => `${item.title} ${item.author}`.normalize('NFKC').toLowerCase().includes(term)));
-}
-
-async function catalogTianya(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
-  const site = nativeSiteRules.tianyabooks.id;
-  const sourceName = nativeSiteRules.tianyabooks.name;
-  const html = await requestSourceText(tianyaBookUrl(raw), signal, 25000, {}, '下载已取消');
-  const parsed = parseTianyaCatalog(html, raw);
-  return { title: parsed.title, sourceId: site, sourceName,
-    chapters: parsed.chapters.map((chapter) => ({ id: sourceRef(site, chapter.rawId), title: chapter.title })) };
-}
-
-async function catalogBiquge5(raw: string, signal?: AbortSignal): Promise<RemoteCatalog> {
-  const site = nativeSiteRules.biquge5.id;
-  const sourceName = nativeSiteRules.biquge5.name;
-  const firstUrl = biqugeBookUrl(raw);
-  const first = parseBiqugeCatalog(await requestSourceText(firstUrl, signal, 25000, {}, '下载已取消'), raw);
-  const chapters = new Map(first.chapters.map((item) => [item.rawId, item]));
-  const pending = [...first.pageUrls];
-  const seen = new Set([firstUrl]);
-  while (pending.length) {
-    const url = pending.shift()!;
-    if (seen.has(url)) continue;
-    if (seen.size >= 200) throw new Error('目录分页过多，已停止读取');
-    seen.add(url);
-    const parsed = parseBiqugeCatalog(await requestSourceText(url, signal, 25000, {}, '下载已取消'), raw);
-    if (parsed.title !== first.title) throw new Error('目录分页书名不一致，已停止读取');
-    parsed.chapters.forEach((item) => chapters.set(item.rawId, item));
-    pending.push(...parsed.pageUrls.filter((page) => !seen.has(page)));
-  }
-  return { title: first.title, sourceId: site, sourceName,
-    chapters: [...chapters.values()].map((chapter) => ({ id: sourceRef(site, chapter.rawId), title: chapter.title })) };
-}
-
-async function chapterTianya(rawBookId: string, rawChapterId: string, title: string,
-  signal?: AbortSignal): Promise<DecodedReaderChapter> {
-  const html = await requestSourceText(tianyaChapterUrl(rawBookId, rawChapterId), signal, 25000, {}, '下载已取消');
-  const result = parseTianyaChapter(html, title);
-  if (/[\uE000-\uF8FF\uFFFD]/.test(result.text)) throw new Error('正文包含未知字符，已停止保存');
-  return result;
-}
-
-async function chapterBiquge5(rawBookId: string, rawChapterId: string, title: string,
-  signal?: AbortSignal): Promise<DecodedReaderChapter> {
-  let url: string | undefined = biqugeChapterUrl(rawBookId, rawChapterId);
-  const seen = new Set<string>();
-  const texts: string[] = [];
-  let firstTitle = '';
-  while (url) {
-    if (seen.has(url) || seen.size >= 50) throw new Error('正文分页重复或过多，已停止保存');
-    seen.add(url);
-    const html = await requestSourceText(url, signal, 25000, {}, '下载已取消');
-    const parsed = parseBiqugeChapter(html, rawBookId, rawChapterId, title);
-    if (!firstTitle) firstTitle = parsed.title;
-    else if (parsed.title !== firstTitle) throw new Error('正文分页标题不一致，已停止保存');
-    texts.push(parsed.text);
-    url = parsed.nextPageUrl;
-  }
-  return { title: firstTitle, text: texts.join('\n\n') };
 }
 
 const sourceRules: NativeSourceRule[] = [
   { ...nativeSiteRules.fsshu, search: fsshuSearch, catalog: fsshuCatalog, chapter: fsshuChapter },
   { ...nativeSiteRules.biquge345, search: biquge345Search, catalog: biquge345Catalog, chapter: biquge345Chapter },
   { ...nativeSiteRules.ixdzs8, search: ixdzs8Search, catalog: ixdzs8Catalog, chapter: ixdzs8Chapter },
-  { ...nativeSiteRules.biquge5, resolveBookId: biqugeBookIdFromUrl, search: searchBiquge5,
-    catalog: catalogBiquge5, chapter: chapterBiquge5 },
-  { ...nativeSiteRules.tianyabooks, resolveBookId: tianyaBookIdFromUrl, search: searchTianya,
-    catalog: catalogTianya, chapter: chapterTianya },
+  { ...nativeSiteRules.biquge5, resolveBookId: biquge5BookIdFromUrl, search: biquge5Search,
+    catalog: biquge5Catalog, chapter: biquge5Chapter },
+  { ...nativeSiteRules.tianyabooks, resolveBookId: tianyabooksBookIdFromUrl, search: tianyabooksSearch,
+    catalog: tianyabooksCatalog, chapter: tianyabooksChapter },
   { ...nativeSiteRules.aaatxt, search: aaatxtSearch, catalog: aaatxtCatalog, chapter: aaatxtChapter },
   { ...nativeSiteRules.shucheng51, resolveBookId: shucheng51BookIdFromUrl,
     search: shucheng51Search, catalog: shucheng51Catalog, chapter: shucheng51Chapter },
@@ -161,6 +64,10 @@ async function searchSource(keyword: string, source: string, signal?: AbortSigna
 }
 
 function abortError(): Error { return new Error('搜索已取消'); }
+
+function throwIfSearchCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error('搜索已取消');
+}
 
 async function searchWithDeadline(keyword: string, source: RemoteSource, parentSignal?: AbortSignal): Promise<RemoteBook[]> {
   const controller = new AbortController();

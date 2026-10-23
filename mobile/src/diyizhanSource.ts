@@ -136,6 +136,15 @@ export function parseDiyizhanChapter(html: string, rawBookId: string, rawChapter
     const url = strictUrl(anchor.attrs.href, `${BASE}/book/${rawBookId}/${rawChapterId}.html`);
     if (url && nextPagePattern.test(url.pathname)) { nextPageUrl = `${BASE}${url.pathname}`; break; }
   }
+  // Labeled pager links must agree with the followed next page; a mismatch or an
+  // unresolvable pager means the chapter cannot be confirmed complete.
+  for (const anchor of elements(root, node => node.tag === 'a' && /^(?:下一页|下页)$/.test(clean(textContent(node))))) {
+    const url = strictUrl(anchor.attrs.href ?? '', `${BASE}/book/${rawBookId}/${rawChapterId}.html`);
+    if (!url || !nextPagePattern.test(url.pathname)) throw new Error('第一站正文分页无法确认，已停止保存');
+    const candidate = `${BASE}${url.pathname}`;
+    if (nextPageUrl && candidate !== nextPageUrl) throw new Error('第一站正文分页顺序不一致，已停止保存');
+    nextPageUrl = nextPageUrl ?? candidate;
+  }
   return nextPageUrl ? { title, text, nextPageUrl } : { title, text };
 }
 

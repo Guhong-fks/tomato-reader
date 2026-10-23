@@ -374,19 +374,33 @@ function collectBody(node: HtmlNode): string {
   }
   return parts.join('').replace(/\u00a0/g, ' ').replace(/[\t\f\v ]+/g, ' ')
     .replace(/ *\n */g, '\n').split('\n')
-    .filter((line) => !/^(?:请收藏本站|请记住本站|下载\s*APP|本章未完.*(?:下一页|继续阅读))/i.test(line.trim()))
+    .filter((line) => !/^(?:请收藏本站|请记住本站|记住本站|一秒记住|天才一秒记住|本书来自|本书最新地址|手机用户请|手机版阅读|手机阅读|无弹窗|最新章节(?:地址|列表|更新)?[:：]|为您推荐|下载\s*APP|本章未完.*(?:下一页|继续阅读))/i.test(line.trim()))
+    .filter((line) => !/^(?:https?:\/\/|www\.)\S+$/i.test(line.trim()))
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// Known novel-content containers from common Chinese and WordPress-family templates.
+const NAMED_CONTENT_IDS = new Set(['content', 'chaptercontent', 'booktxt', 'nr', 'nr1', 'txt', 'contenttext',
+  'htmlcontent', 'txtcontent', 'articlecontent', 'booktext', 'textcontent', 'novelcontent', 'storycontent']);
+const NAMED_CONTENT_CLASSES = new Set(['read-content', 'readcontent', 'readcotent', 'chapter-content', 'chaptercontent',
+  'booktxt', 'content-main', 'showtxt', 'txtnav', 'entry-content', 'post-content', 'article-content',
+  'article-body', 'novel-content', 'chapter-body', 'reading-content', 'contentbox', 'storycontent']);
+
+function linkTextRatio(node: HtmlNode): number {
+  const rawLength = textContent(node).length;
+  if (rawLength <= 0) return 1;
+  const linkLength = elements(node, (child) => child.tag === 'a').reduce((sum, child) => sum + textContent(child).length, 0);
+  return linkLength / rawLength;
 }
 
 function contentContainers(root: HtmlNode): HtmlNode[] {
   const named = elements(root, (node) => {
     const id = (node.attrs.id ?? '').toLowerCase();
     const classes = (node.attrs.class ?? '').toLowerCase().split(/\s+/);
-    return ['content', 'chaptercontent', 'booktxt', 'nr'].includes(id) ||
-      classes.some((name) => ['read-content', 'readcontent', 'chapter-content', 'chaptercontent', 'booktxt', 'content-main'].includes(name));
-  }).filter((node) => !forbiddenAncestor(node));
+    return NAMED_CONTENT_IDS.has(id) || classes.some((name) => NAMED_CONTENT_CLASSES.has(name));
+  }).filter((node) => !forbiddenAncestor(node) && linkTextRatio(node) <= 0.6);
   if (named.length) return named.sort((a, b) => collectBody(b).length - collectBody(a).length);
-  const articles = elements(root, (node) => node.tag === 'article' && !forbiddenAncestor(node));
+  const articles = elements(root, (node) => node.tag === 'article' && !forbiddenAncestor(node) && linkTextRatio(node) <= 0.6);
   if (articles.length) return articles.sort((a, b) => collectBody(b).length - collectBody(a).length);
   // Unknown layouts must contain prose, not just a large cluster of links.
   return elements(root, (node) => ['div', 'section', 'main'].includes(node.tag) && !forbiddenAncestor(node) && !bodyExcluded(node))

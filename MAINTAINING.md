@@ -7,7 +7,7 @@
 - `mobile/App.tsx`：书架、网页搜索、书源选择、下载任务和阅读流程。
 - `mobile/src/WebNovelBrowser.tsx`、`webPageSession.ts`：手机内置浏览器与页面快照。
 - `mobile/src/webNovelParser.ts`、`webNovelSources.ts`：网页目录和正文识别。目录、正文分页各最多读取 50 页；无法识别目录分页时停止。网页正文优先使用静态 HTTP，静态读取失败或需要页面状态时回退到 WebView。
-- `mobile/src/nativeSources.ts`、`nativeHttp.ts`：七个手机来源的请求路由、聚合搜索、限速、重试和文本解码；`bookSearchGroups.ts` 合并展示同书多源，保持各自身份。番茄来源已下线，旧数字 ID、缓存、书架和进度不得改写或删除。
+- `mobile/src/nativeSources.ts`、`nativeHttp.ts`：九个手机来源的注册路由、聚合搜索、限速和重试；每个来源一个独立模块（`fsshuSource.ts`、`biquge345Source.ts`、`biquge5Source.ts`+`biqugeParser.ts`、`ixdzs8Source.ts`、`tianyabooksSource.ts`+`tianyaParser.ts`、`aaatxtSource.ts`、`shucheng51Source.ts`、`diyizhanSource.ts`、`washaiSource.ts`），搜索、目录与正文解析就地维护；`bookSearchGroups.ts` 合并展示同书多源，保持各自身份。番茄来源已下线，旧数字 ID、缓存、书架和进度不得改写或删除。
 - `mobile/src/chapterCache.ts`：按书籍和章节身份校验的持久章节缓存及原子写入。
 - `mobile/src/tomatoDownload.ts`：章节下载、TXT 保存、增量更新及更新恢复。
 - `mobile/src/libraryRepository.ts`：手机本地 SQLite 书架、阅读进度、设置与下载任务持久化。

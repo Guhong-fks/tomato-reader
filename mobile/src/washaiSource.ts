@@ -140,6 +140,16 @@ export function parseWashaiChapter(html: string, rawBookId: string, rawChapterId
   if (text.length < 100 || DAMAGED.test(title + text) || /验证码|正在验证浏览器|访问过于频繁/i.test(text)) {
     throw new Error('书海阁正文无效或损坏');
   }
+  // Same-chapter pager links or labels mean the text continues on another page;
+  // refuse explicitly instead of silently saving a truncated chapter.
+  const chapterPagePattern = new RegExp(`^/book/${rawBookId}/${rawChapterId}_[2-9][0-9]{0,2}\\.html$`);
+  const sameChapterPage = elements(root, node => node.tag === 'a' && !!node.attrs.href).some(anchor => {
+    const url = strictUrl(anchor.attrs.href, `${BASE}/book/${rawBookId}/${rawChapterId}.html`);
+    return !!url && chapterPagePattern.test(url.pathname);
+  });
+  if (sameChapterPage || elements(root, node => node.tag === 'a' && /^(?:下一页|下页)$/.test(clean(textContent(node)))).length) {
+    throw new Error('书海阁正文分页尚未支持，已停止保存');
+  }
   return { title, text };
 }
 
