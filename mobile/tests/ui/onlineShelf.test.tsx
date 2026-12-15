@@ -27,6 +27,21 @@ const onlineBook: Book = {
   chapterCount: 3,
 };
 
+test.each(['tap', 'scroll'] as const)('renders an image-only EPUB chapter in %s mode and handles decoder failure', async (pageTurnMode) => {
+  const data = { uri: 'data:image/png;base64,iVBORw0KGgo=', width: 20, height: 30 };
+  const cover = { title: '封面', text: '', parts: [{ kind: 'image' as const, alt: '本书封面', load: jest.fn(() => data) }] };
+  const reader: BookReaderSession = { title: '插图书', chapters: [{ title: cover.title }], loadChapter: async () => cover };
+  await render(<ReaderScreen book={{ id: 'epub-fixture', title: reader.title, format: 'epub', uri: 'file:///fixture.epub',
+    createdAt: 0, chapterCount: 1 }} reader={reader} initialChapter={cover} initialProgress={{ chapterIndex: 0, scrollY: 0 }}
+  initialPreferences={{ ...defaultReaderPreferences, pageTurnMode }} error="" onClose={jest.fn()} onError={jest.fn()}
+  onPreferencesChange={jest.fn()} />);
+  const image = await screen.findByLabelText('本书封面');
+  expect(image.props.source).toEqual({ uri: data.uri });
+  expect(cover.parts[0].load).toHaveBeenCalledTimes(1);
+  await fireEvent(image, 'error', { nativeEvent: { error: 'decode error' } });
+  expect(await screen.findByText('图片无法显示：本书封面')).toBeTruthy();
+});
+
 type ShelfProps = ComponentProps<typeof ShelfScreen>;
 
 function shelfProps(overrides: Partial<ShelfProps> = {}): ShelfProps {

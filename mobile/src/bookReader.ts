@@ -4,6 +4,8 @@ import { createTxtMarkerScanner, TXT_EXPORT_HEADER, TXT_SCAN_CHUNK_BYTES } from 
 
 import {
   buildEpubReaderIndex,
+  MAX_EPUB_CHAPTER_IMAGES,
+  MAX_EPUB_IMAGE_BYTES,
   readEpubReaderChapter,
   type Chapter,
   type EpubChapterLocator,
@@ -14,7 +16,7 @@ type TextLocator = { kind: 'text'; start: number; end: number } | { kind: 'strea
 type ChapterLocator = TextLocator | ({ kind: 'epub' } & EpubChapterLocator);
 type IndexedChapter = { title: string; locator: ChapterLocator };
 type CachedBookIndex = {
-  version: 2 | 3;
+  version: 2 | 5;
   format: Book['format'];
   title: string;
   fileSize: number;
@@ -48,7 +50,7 @@ export type BookReaderChapter = Chapter & {
   textDone?: boolean;
 };
 
-const INDEX_VERSION = { txt: 2, epub: 3 } as const;
+const INDEX_VERSION = { txt: 2, epub: 5 } as const;
 const STREAM_WINDOW_BYTES = 128 * 1024;
 const STREAM_LOOKAHEAD_BYTES = 16 * 1024;
 
@@ -193,14 +195,20 @@ function validIndex(value: unknown, format: Book['format'], fileSize: number, la
     if (!Number.isSafeInteger(locator.sourceIndex) || locator.sourceIndex <= previousSourceIndex) return false;
     previousSourceIndex = locator.sourceIndex;
     return typeof locator.title === 'string' && typeof locator.path === 'string' && isSafeArchivePath(locator.path)
-      && Number.isSafeInteger(locator.localHeaderOffset) && locator.localHeaderOffset >= 0
-      && Number.isSafeInteger(locator.compressedSize) && locator.compressedSize >= 0 && locator.compressedSize <= fileSize
-      && Number.isSafeInteger(locator.uncompressedSize) && locator.uncompressedSize >= 0
-      && Number.isSafeInteger(locator.crc32) && locator.crc32 >= 0 && locator.crc32 <= 0xffffffff
-      && Number.isSafeInteger(locator.flags) && locator.flags >= 0 && locator.flags <= 0xffff
-      && (locator.compression === 0 || locator.compression === 8)
-      && locator.localHeaderOffset + 30 + locator.compressedSize <= fileSize;
+      && validZipLocation(locator, fileSize) && Array.isArray(locator.images) && locator.images.length <= MAX_EPUB_CHAPTER_IMAGES
+      && locator.images.every((image) => image && typeof image.name === 'string' && isSafeArchivePath(image.name)
+        && validZipLocation(image, fileSize) && image.uncompressedSize <= MAX_EPUB_IMAGE_BYTES && image.compressedSize <= MAX_EPUB_IMAGE_BYTES);
   });
+}
+
+function validZipLocation(locator: Omit<EpubChapterLocator['images'][number], 'name'>, fileSize: number) {
+  return Number.isSafeInteger(locator.localHeaderOffset) && locator.localHeaderOffset >= 0
+    && Number.isSafeInteger(locator.compressedSize) && locator.compressedSize >= 0 && locator.compressedSize <= fileSize
+    && Number.isSafeInteger(locator.uncompressedSize) && locator.uncompressedSize >= 0
+    && Number.isSafeInteger(locator.crc32) && locator.crc32 >= 0 && locator.crc32 <= 0xffffffff
+    && Number.isSafeInteger(locator.flags) && locator.flags >= 0 && locator.flags <= 0xffff
+    && (locator.compression === 0 || locator.compression === 8)
+    && locator.localHeaderOffset + 30 + locator.compressedSize <= fileSize;
 }
 
 function isSafeArchivePath(path: string): boolean {

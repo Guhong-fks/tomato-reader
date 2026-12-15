@@ -5,6 +5,7 @@ import {
   Animated,
   BackHandler,
   FlatList,
+  Image,
   Pressable,
   Platform,
   StatusBar as NativeStatusBar,
@@ -17,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Book } from './libraryRepository';
 import type { Progress, ReaderPreferences } from './libraryRepository';
 import type { BookReaderChapter, BookReaderSession } from './bookReader';
+import type { ChapterImage } from './epub';
 import { createReaderBlocks, type ReaderBlock } from './readerBlocks';
 import { styles } from './appStyles';
 import { readerBenchmark } from './readerBenchmark';
@@ -42,9 +44,31 @@ type ReaderScreenProps = {
 };
 
 type ContinuousChapter = { index: number; chapter: BookReaderChapter };
+type BodyBlock = ReaderBlock | ChapterImage;
 type ContinuousItem =
   | { kind: 'heading'; key: string; chapterIndex: number; title: string }
-  | { kind: 'body'; key: string; chapterIndex: number; block: ReaderBlock };
+  | { kind: 'body'; key: string; chapterIndex: number; block: BodyBlock };
+
+function chapterBlocks(chapter: BookReaderChapter): BodyBlock[] {
+  return chapter.parts?.flatMap<BodyBlock>((part) => part.kind === 'image' ? [part] : createReaderBlocks(part.text))
+    ?? createReaderBlocks(chapter.text);
+}
+
+function ReaderIllustration({ image, darkMode, onLayout }: { image: ChapterImage; darkMode: boolean; onLayout(): void }) {
+  const [result, setResult] = useState<{ image: ChapterImage; source: ReturnType<ChapterImage['load']> | null }>();
+  useEffect(() => {
+    try { setResult({ image, source: image.load() }); }
+    catch { setResult({ image, source: null }); }
+  }, [image]);
+  if (result?.image !== image) return <View style={{ height: 48 }} />;
+  const { source } = result;
+  if (!source) return <Text onLayout={onLayout} style={[styles.chapterBody, darkMode && styles.chapterBodyDark]}>
+    {image.alt ? `图片无法显示：${image.alt}` : '图片无法显示'}
+  </Text>;
+  return <Image accessible accessibilityLabel={image.alt || '书籍插图'} source={{ uri: source.uri }} resizeMode="contain" resizeMethod="resize"
+    style={{ width: '100%', aspectRatio: source.width / source.height, maxHeight: 840, marginVertical: 12 }}
+    onLayout={onLayout} onError={() => setResult({ image, source: null })} />;
+}
 
 export default function ReaderScreen({
   book,
@@ -100,7 +124,7 @@ export default function ReaderScreen({
   const [loadingNextContinuousChapter, setLoadingNextContinuousChapter] = useState(false);
   const [streamDone, setStreamDone] = useState(initialChapter.textDone ?? true);
   const [streamLoading, setStreamLoading] = useState(false);
-  const scroll = useRef<FlatList<ReaderBlock | ContinuousItem>>(null);
+  const scroll = useRef<FlatList<BodyBlock | ContinuousItem>>(null);
   const pageTransitionX = useRef(new Animated.Value(0)).current;
   const pageTurnBusy = useRef(false);
   const closingRef = useRef(false);
@@ -125,13 +149,13 @@ export default function ReaderScreen({
   const benchmarkVisibleChapter = useRef(-1);
   const benchmarkLayoutChapter = useRef(-1);
   const benchmarkScroll = useRef({ at: Date.now(), offset: initialChapter.startTextOffset ?? initialProgress.textOffset ?? 0, chapterIndex });
-  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<ReaderBlock | ContinuousItem>['onViewableItemsChanged']>>(({ viewableItems }) => {
+  const onViewableItemsChanged = useRef<NonNullable<FlatListProps<BodyBlock | ContinuousItem>['onViewableItemsChanged']>>(({ viewableItems }) => {
     if (restorePending.current || pendingContinuousLayout.current || closingRef.current) return;
     const firstVisible = viewableItems.filter((item) => item.isViewable && item.index !== null)
       .sort((left, right) => (left.index ?? 0) - (right.index ?? 0))[0];
     if (firstVisible) {
-      const item = firstVisible.item as ReaderBlock | ContinuousItem;
-      const visibleChapterIndex = 'kind' in item ? item.chapterIndex : activeChapterIndex.current;
+      const item = firstVisible.item as BodyBlock | ContinuousItem;
+      const visibleChapterIndex = 'chapterIndex' in item ? item.chapterIndex : activeChapterIndex.current;
       if (continuousLayoutActive.current && visibleChapterIndex !== activeChapterIndex.current) {
         activeChapterIndex.current = visibleChapterIndex;
         setChapterIndex(visibleChapterIndex);
@@ -140,8 +164,8 @@ export default function ReaderScreen({
         visibleTextOffset.current = 0;
         saveVisibleProgress.current();
       }
-      const visibleBlock = 'kind' in item ? item.kind === 'body' ? item.block : undefined : item;
-      if (!visibleBlock) return;
+      const visibleBlock = 'chapterIndex' in item ? item.kind === 'body' ? item.block : undefined : item;
+      if (!visibleBlock || 'kind' in visibleBlock) return;
       visibleTextOffset.current = visibleBlock.textOffset;
       if (reader.loadNextTextWindow) saveVisibleProgress.current();
       if (benchmarkVisibleChapter.current !== visibleChapterIndex) {
@@ -159,11 +183,11 @@ export default function ReaderScreen({
   const { darkMode, fontSize, lineSpacing, pageTurnMode } = preferences;
   const lineHeight = Math.round(fontSize * lineSpacing);
   const isStreaming = Boolean(reader.loadNextTextWindow);
-  const readerBlocks = useMemo(() => isStreaming ? streamBlocks : createReaderBlocks(currentChapter.text),
-    [currentChapter.text, isStreaming, streamBlocks]);
+  const readerBlocks = useMemo(() => isStreaming ? streamBlocks : chapterBlocks(currentChapter),
+    [currentChapter, isStreaming, streamBlocks]);
   const continuousItems = useMemo<ContinuousItem[]>(() => continuousChapters.flatMap(({ index, chapter }) => [
     { kind: 'heading' as const, key: `${index}:heading`, chapterIndex: index, title: chapter.title },
-    ...createReaderBlocks(chapter.text).map((block, blockIndex) => ({
+    ...chapterBlocks(chapter).map((block, blockIndex) => ({
       kind: 'body' as const,
       key: `${index}:body:${blockIndex}`,
       chapterIndex: index,
@@ -541,7 +565,7 @@ export default function ReaderScreen({
     onToggleMenu: toggleChrome,
   });
   const isContinuousScroll = continuousLayoutActive.current && pageTurnMode === 'scroll' && !isStreaming;
-  const listData: Array<ReaderBlock | ContinuousItem> = isContinuousScroll ? continuousItems : readerBlocks;
+  const listData: Array<BodyBlock | ContinuousItem> = isContinuousScroll ? continuousItems : readerBlocks;
 
   return (
     <View style={[
@@ -640,13 +664,15 @@ export default function ReaderScreen({
                 </View>
               );
             }
-            const block = isContinuousScroll && 'kind' in item && item.kind === 'body' ? item.block : item as ReaderBlock;
-            return <Text onLayout={() => {
+            const block = 'chapterIndex' in item && item.kind === 'body' ? item.block : item as BodyBlock;
+            const onLayout = () => {
               if (index === listData.length - 1) {
                 lastBlockLaidOut.current = true;
                 restorePositionIfReady();
               }
-            }} style={[
+            };
+            if ('kind' in block) return <ReaderIllustration image={block} darkMode={darkMode} onLayout={onLayout} />;
+            return <Text onLayout={onLayout} style={[
               styles.chapterBody,
               darkMode && styles.chapterBodyDark,
               { fontSize, lineHeight, marginBottom: block.paragraphEnd ? lineHeight : 0 },

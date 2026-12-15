@@ -3,12 +3,15 @@ import { XMLParser } from 'fast-xml-parser';
 import { FileMode, type FileHandle } from 'expo-file-system';
 
 export type BookFormat = 'epub' | 'txt';
-export type Chapter = { title: string; text: string };
+export type ChapterImage = { kind: 'image'; alt: string; load(): { uri: string; width: number; height: number } };
+export type ChapterPart = { kind: 'text'; text: string } | ChapterImage;
+export type Chapter = { title: string; text: string; parts?: ChapterPart[] };
 export type ImportedContent = { title: string; chapters: Chapter[] };
 export type EpubChapterLocator = {
   title: string;
   path: string;
   sourceIndex: number;
+  images: ZipEntry[];
   localHeaderOffset: number;
   compression: number;
   compressedSize: number;
@@ -39,6 +42,10 @@ const MAX_ZIP_DIRECTORY_BYTES = 32 * 1024 * 1024;
 const MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES = 32 * 1024 * 1024;
 const MAX_ZIP_ENTRY_COMPRESSED_BYTES = 33 * 1024 * 1024;
 const MAX_INDEXED_CHAPTER_EXPANSION_BYTES = 256 * 1024 * 1024;
+const MAX_NCX_BYTES = 2 * 1024 * 1024;
+export const MAX_EPUB_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_EPUB_CHAPTER_IMAGES = 32;
+const MAX_IMAGE_PIXELS = 8_000_000;
 const INFLATE_INPUT_CHUNK_BYTES = 1024;
 const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
   let value = index;
@@ -50,6 +57,7 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   removeNSPrefix: true,
+  parseTagValue: false,
   trimValues: true,
 });
 
@@ -168,9 +176,121 @@ function extractTitle(html: string) {
 }
 
 function extractChapterText(html: string, title: string): string {
-  const text = htmlToText(html);
+  return removeRepeatedTitle(htmlToText(html), title);
+}
+
+function removeRepeatedTitle(text: string, title: string): string {
   if (text === title) return '';
   return text.startsWith(`${title}\n\n`) ? text.slice(title.length + 2) : text;
+}
+
+function chapterImageReferences(html: string, chapterPath: string) {
+  const markup = html.replace(/<!--[\s\S]*?-->|<(head|script|style|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const references: { start: number; end: number; path: string; alt: string }[] = [];
+  const tags = /<(img|image)(?=[\s/>])([^<>]{0,8192})>/gi;
+  for (const match of markup.matchAll(tags)) {
+    const attributes = new Map<string, string>();
+    for (const attr of match[2].matchAll(/(?:^|\s)(src|xlink:href|href|alt)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+      try { attributes.set(attr[1].toLowerCase(), decodeEntities(attr[2] ?? attr[3] ?? attr[4])); }
+      catch { /* Invalid numeric entity in an optional attribute. */ }
+    }
+    const source = (match[1].toLowerCase() === 'img' ? attributes.get('src')
+      : attributes.get('href') ?? attributes.get('xlink:href'))?.trim();
+    if (!source || /^(?:[a-z][a-z\d+.-]*:|[/\\])/i.test(source)) continue;
+    try {
+      const path = safeZipPath(zipDirectory(chapterPath), source);
+      if (!/\.(?:jpe?g|png)$/i.test(path)) continue;
+      references.push({ start: match.index, end: match.index + match[0].length, path, alt: (attributes.get('alt') ?? '').slice(0, 160) });
+      if (references.length >= MAX_EPUB_CHAPTER_IMAGES) break;
+    } catch { /* Skip an unusable image reference. */ }
+  }
+  return { markup, references };
+}
+
+function chapterImageEntries(html: string, path: string, entries: ReadonlyMap<string, ZipEntry>): ZipEntry[] {
+  if (!/<(?:img|image)\b/i.test(html)) return [];
+  const images = new Map<string, ZipEntry>();
+  for (const ref of chapterImageReferences(html, path).references) {
+    const entry = entries.get(ref.path);
+    if (entry && entry.uncompressedSize > 0 && entry.uncompressedSize <= MAX_EPUB_IMAGE_BYTES
+      && entry.compressedSize <= MAX_EPUB_IMAGE_BYTES && !(entry.flags & 1) && (entry.compression === 0 || entry.compression === 8)) {
+      images.set(ref.path, entry);
+    }
+  }
+  return [...images.values()];
+}
+
+function chapterParts(html: string, title: string, file: RandomAccessFile, chapter: EpubChapterLocator): ChapterPart[] {
+  const { markup, references } = chapterImageReferences(html, chapter.path);
+  const images = new Map(chapter.images.map((entry) => [entry.name, entry]));
+  const parts: ChapterPart[] = [];
+  let cursor = 0;
+  let firstText = true;
+  const appendText = (until: number) => {
+    const plain = htmlToText(markup.slice(cursor, until));
+    if (!plain) return;
+    const text = !firstText ? plain : removeRepeatedTitle(plain, title);
+    firstText = false;
+    if (text) parts.push({ kind: 'text', text });
+  };
+  for (const ref of references) {
+    const entry = images.get(ref.path);
+    if (!entry) continue;
+    appendText(ref.start);
+    parts.push({ kind: 'image', alt: ref.alt, load: () => readChapterImage(file, entry) });
+    cursor = ref.end;
+  }
+  appendText(markup.length);
+  return parts;
+}
+
+function readChapterImage(file: RandomAccessFile, entry: ZipEntry) {
+  if (entry.uncompressedSize > MAX_EPUB_IMAGE_BYTES || entry.compressedSize > MAX_EPUB_IMAGE_BYTES) throw new Error('图片过大');
+  const handle = file.open(FileMode.ReadOnly);
+  try {
+    const bytes = readZipEntry(handle, entry);
+    const { width, height, mime } = imageDimensions(bytes);
+    if (!width || !height || width * height > MAX_IMAGE_PIXELS) throw new Error('图片尺寸超出支持范围');
+    return { width, height, uri: `data:${mime};base64,${base64(bytes)}` };
+  } finally {
+    handle.close();
+  }
+}
+
+function imageDimensions(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length >= 24 && view.getUint32(0) === 0x89504e47 && view.getUint32(4) === 0x0d0a1a0a
+      && view.getUint32(8) === 13 && view.getUint32(12) === 0x49484452) {
+    return { width: view.getUint32(16), height: view.getUint32(20), mime: 'image/png' };
+  }
+  if (bytes.length >= 4 && view.getUint16(0) === 0xffd8) {
+    let cursor = 2;
+    while (cursor + 4 <= bytes.length && bytes[cursor++] === 0xff) {
+      while (bytes[cursor] === 0xff) cursor += 1;
+      const marker = bytes[cursor++];
+      if (marker === 0xda || marker === 0xd9 || cursor + 2 > bytes.length) break;
+      const length = view.getUint16(cursor);
+      if (length < 2 || cursor + length > bytes.length) break;
+      if (length >= 8 && marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { width: view.getUint16(cursor + 5), height: view.getUint16(cursor + 3), mime: 'image/jpeg' };
+      }
+      cursor += length;
+    }
+  }
+  throw new Error('图片格式不支持或已损坏');
+}
+
+function base64(bytes: Uint8Array): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const chunks: string[] = [];
+  let chunk = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const value = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    chunk += alphabet[value >> 18] + alphabet[(value >> 12) & 63]
+      + (i + 1 < bytes.length ? alphabet[(value >> 6) & 63] : '=') + (i + 2 < bytes.length ? alphabet[value & 63] : '=');
+    if (chunk.length === 8192) { chunks.push(chunk); chunk = ''; }
+  }
+  return chunks.join('') + chunk;
 }
 
 function decodeEntities(value: string) {
@@ -207,6 +327,40 @@ function stripExtension(value: string) {
   return value.replace(/\.[^.]+$/, '');
 }
 
+function zipDirectory(path: string): string {
+  return path.slice(0, path.lastIndexOf('/') + 1);
+}
+
+function usableChapterTitle(value: string): string {
+  return /^(?:未知|unknown)$/i.test(value) ? '' : value;
+}
+
+function readNcxTitles(handle: FileHandle, entries: ReadonlyMap<string, ZipEntry>, opfDirectory: string, href: string) {
+  const titles = new Map<string, string>();
+  const isAbsolute = /^(?:[a-z][a-z\d+.-]*:|[/\\])/i;
+  if (!href || isAbsolute.test(href)) return titles;
+  try {
+    const path = safeZipPath(opfDirectory, href);
+    const entry = entries.get(path);
+    if (!entry || entry.uncompressedSize > MAX_NCX_BYTES || entry.compressedSize > MAX_NCX_BYTES) return titles;
+    const ncx = record(record(parser.parse(strFromU8(readZipEntry(handle, entry)))).ncx);
+    const points = toArray(record(ncx.navMap).navPoint).slice().reverse();
+    while (points.length) {
+      const point = record(points.pop());
+      const nested = toArray(point.navPoint);
+      for (let i = nested.length - 1; i >= 0; i -= 1) points.push(nested[i]);
+      const label = usableChapterTitle(textValue(record(point.navLabel).text));
+      const src = String(record(point.content)['@_src'] ?? '').trim();
+      if (!label || !src || isAbsolute.test(src)) continue;
+      try {
+        const chapterPath = safeZipPath(zipDirectory(path), src);
+        if (!titles.has(chapterPath)) titles.set(chapterPath, label);
+      } catch { /* Ignore an invalid optional link, not the reader or the rest of the TOC. */ }
+    }
+  } catch { /* Missing/damaged NCX must not prevent reading from the spine. */ }
+  return titles;
+}
+
 /** Indexes EPUB package metadata and chapter names without retaining every body in memory. */
 export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: string): Promise<EpubReaderIndex> {
   const handle = file.open(FileMode.ReadOnly);
@@ -224,20 +378,24 @@ export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: str
 
     const packageNode = record(record(parser.parse(strFromU8(readZipEntry(handle, opfEntry)))).package);
     const metadata = record(packageNode.metadata);
+    const spine = record(packageNode.spine);
     const manifest = new Map<string, string>();
+    let ncxHref = '';
     for (const value of toArray(record(packageNode.manifest).item)) {
       const item = record(value);
       const id = String(item['@_id'] ?? '');
       const href = String(item['@_href'] ?? '');
       const mediaType = String(item['@_media-type'] ?? '');
+      if (id === spine['@_toc'] && mediaType === 'application/x-dtbncx+xml') ncxHref = href;
       if (id && href && (mediaType.includes('xhtml') || mediaType.includes('html'))) manifest.set(id, href);
     }
 
-    const opfDirectory = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+    const opfDirectory = zipDirectory(opfPath);
+    const ncxTitles = readNcxTitles(handle, byPath, opfDirectory, ncxHref);
     const chapters: EpubChapterLocator[] = [];
     let indexedChapterBytes = 0;
     let sourceIndex = 0;
-    for (const value of toArray(record(packageNode.spine).itemref)) {
+    for (const value of toArray(spine.itemref)) {
       const href = manifest.get(String(record(value)['@_idref'] ?? ''));
       if (!href) continue;
       const path = safeZipPath(opfDirectory, href);
@@ -246,10 +404,14 @@ export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: str
       indexedChapterBytes += entry.uncompressedSize;
       if (indexedChapterBytes > MAX_INDEXED_CHAPTER_EXPANSION_BYTES) throw new Error('EPUB 正文总大小超出支持范围');
       const html = strFromU8(readZipEntry(handle, entry));
-      const title = extractTitle(html) || `第 ${chapters.length + 1} 章`;
+      const fallbackTitle = `第 ${chapters.length + 1} 章`;
+      const htmlTitle = extractTitle(html);
+      const text = extractChapterText(html, htmlTitle || fallbackTitle);
+      const images = chapterImageEntries(html, path, byPath);
+      const title = ncxTitles.get(path) || usableChapterTitle(htmlTitle) || (!text && images.length && sourceIndex === 0 ? '封面' : fallbackTitle);
       // Keep the legacy chapter number for progress, even when the text reader skips this page.
       const chapterSourceIndex = sourceIndex++;
-      if (extractChapterText(html, title)) chapters.push({ ...entry, title, path, sourceIndex: chapterSourceIndex });
+      if (text || images.length) chapters.push({ ...entry, title, path, images, sourceIndex: chapterSourceIndex });
       if (sourceIndex % 8 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     if (!chapters.length) throw new Error('EPUB 中没有可阅读的正文章节');
@@ -264,10 +426,12 @@ export function readEpubReaderChapter(file: RandomAccessFile, locator: EpubChapt
   const handle = file.open(FileMode.ReadOnly);
   try {
     const html = strFromU8(readZipEntry(handle, locator));
-    const title = extractTitle(html) || locator.title || `第 ${chapterNumber + 1} 章`;
-    const body = extractChapterText(html, title);
-    if (!body) throw new Error('EPUB 正文章节为空');
-    return { title, text: body };
+    const fallbackTitle = `第 ${chapterNumber + 1} 章`;
+    const htmlTitle = extractTitle(html) || fallbackTitle;
+    const body = extractChapterText(html, htmlTitle);
+    const parts = locator.images.length ? chapterParts(html, htmlTitle, file, locator) : undefined;
+    if (!body && !parts?.some((part) => part.kind === 'image')) throw new Error('EPUB 章节没有可显示的内容');
+    return { title: locator.title, text: body, ...(parts?.length ? { parts } : {}) };
   } finally {
     handle.close();
   }

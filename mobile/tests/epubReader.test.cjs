@@ -164,6 +164,54 @@ test('EPUB opens at the first readable chapter and skips image-only pages betwee
   });
 });
 
+test('EPUB uses nested NCX labels instead of placeholder HTML titles without changing spine order', async () => {
+  const harness = loadEpub();
+  const indexedOpf = opf.replace('</manifest>',
+    '<item id="toc" href="nav/book.ncx" media-type="application/x-dtbncx+xml"/></manifest>')
+    .replace('<spine>', '<spine toc="toc">');
+  const ncx = '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>'
+    + '<navPoint><navLabel><text>卷一 &amp; 前言</text></navLabel><content src="../chapter1.xhtml#entry"/>'
+    + '<navPoint><navLabel><text>02</text></navLabel><content src="../chapter2.xhtml"/></navPoint>'
+    + '</navPoint></navMap></ncx>';
+  const bytes = zip([
+    { name: 'META-INF/container.xml', content: container },
+    { name: 'OPS/book.opf', content: indexedOpf },
+    { name: 'OPS/nav/book.ncx', content: ncx },
+    { name: 'OPS/chapter1.xhtml', content: chapterOne.replace('<title>第一章</title>', '<title>未知</title>') },
+    { name: 'OPS/chapter2.xhtml', content: chapterTwo },
+  ]);
+  await harness.withBytes(bytes, async (file) => {
+    const index = await harness.api.buildEpubReaderIndex(file, 'fallback.epub');
+    assert.deepEqual(Array.from(index.chapters, ({ title, sourceIndex }) => [title, sourceIndex]), [['02', 0], ['卷一 & 前言', 1]]);
+    const chapter = harness.api.readEpubReaderChapter(file, index.chapters[1], 1);
+    assert.equal(chapter.title, '卷一 & 前言');
+    assert.match(chapter.text, /第一段正文/);
+  });
+});
+
+test('EPUB retains image-only covers and renders local illustrations in text order', async () => {
+  const harness = loadEpub();
+  const book = opf.replace('</manifest>', '<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/></manifest>')
+    .replace('<spine>', '<spine><itemref idref="cover"/>');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=', 'base64');
+  const bytes = zip([
+    { name: 'META-INF/container.xml', content: container },
+    { name: 'OPS/book.opf', content: book },
+    { name: 'OPS/cover.xhtml', content: '<html><body><svg><image xlink:href="art/picture.png"/></svg></body></html>' },
+    { name: 'OPS/chapter2.xhtml', content: '<html><body><h1>第二章</h1><p>图前</p><img src="art/picture.png" alt="插图"/><p>图后</p><img src="https://example.invalid/offsite.png"/></body></html>' },
+    { name: 'OPS/chapter1.xhtml', content: chapterOne },
+    { name: 'OPS/art/picture.png', content: png },
+  ]);
+  await harness.withBytes(bytes, async (file) => {
+    const index = await harness.api.buildEpubReaderIndex(file, 'fallback.epub');
+    assert.equal(index.chapters[0].path, 'OPS/cover.xhtml');
+    const cover = harness.api.readEpubReaderChapter(file, index.chapters[0], 0);
+    assert.equal(cover.parts[0].load().uri, `data:image/png;base64,${png.toString('base64')}`);
+    const chapter = harness.api.readEpubReaderChapter(file, index.chapters[1], 1);
+    assert.deepEqual(Array.from(chapter.parts, (part) => part.kind === 'text' ? part.text : part.alt), ['图前', '插图', '图后']);
+  });
+});
+
 test('indexed EPUB rejects a chapter with a bad CRC', async () => {
   const harness = loadEpub();
   // Point the second spine item at the deliberately corrupted entry.

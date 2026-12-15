@@ -78,9 +78,9 @@ test('rebuilds legacy EPUB indexes while preserving the saved chapter across ski
     'b.html': html('<img src="art.jpg"/>'),
     'c.html': html('<p>第二段</p>'),
   });
-  const harness = loadReader({ legacyIndex: { version: 2, format: 'epub', title: 'Old index', fileSize: bytes.length,
+  const harness = loadReader({ legacyIndex: { version: 4, format: 'epub', title: 'Old index', fileSize: bytes.length,
     lastModified: 1, chapters: [{ title: 'Old chapter', locator: { kind: 'epub', title: 'Old chapter', path: 'b.html',
-      localHeaderOffset: 0, compression: 0, compressedSize: 1, uncompressedSize: 1, flags: 0, crc32: 0 } }] } });
+      sourceIndex: 1, localHeaderOffset: 0, compression: 0, compressedSize: 1, uncompressedSize: 1, flags: 0, crc32: 0 } }] } });
   harness.setBytes(bytes);
   const reader = await harness.api.openBookReader({ ...book, title: 'Book', format: 'epub' });
   assert.equal(reader.chapters.length, 2, 'discard unfiltered cache');
