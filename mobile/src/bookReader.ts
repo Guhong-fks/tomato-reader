@@ -8,13 +8,13 @@ import {
   type Chapter,
   type EpubChapterLocator,
 } from './epub';
-import type { Book } from './libraryRepository';
+import type { Book, Progress } from './libraryRepository';
 
 type TextLocator = { kind: 'text'; start: number; end: number } | { kind: 'stream'; start: number; end: number };
 type ChapterLocator = TextLocator | ({ kind: 'epub' } & EpubChapterLocator);
 type IndexedChapter = { title: string; locator: ChapterLocator };
 type CachedBookIndex = {
-  version: 2;
+  version: 2 | 3;
   format: Book['format'];
   title: string;
   fileSize: number;
@@ -26,6 +26,8 @@ export type BookReaderSession = {
   title: string;
   chapters: Array<{ title: string }>;
   loadChapter(index: number, textOffset?: number): Promise<BookReaderChapter>;
+  restoreProgress?(progress: Progress): Progress;
+  toStoredProgress?(progress: Progress): Progress;
   prefetchNextChapter?(index: number): void;
   loadNextTextWindow?(index: number, offset: number): Promise<ReaderTextWindow>;
 };
@@ -46,7 +48,7 @@ export type BookReaderChapter = Chapter & {
   textDone?: boolean;
 };
 
-const INDEX_VERSION = 2;
+const INDEX_VERSION = { txt: 2, epub: 3 } as const;
 const STREAM_WINDOW_BYTES = 128 * 1024;
 const STREAM_LOOKAHEAD_BYTES = 16 * 1024;
 
@@ -99,7 +101,7 @@ async function getOrBuildIndex(book: Book, file: File): Promise<CachedBookIndex>
   }
   if (!chapters.length) throw new Error('文件中没有可阅读的章节');
   const index: CachedBookIndex = {
-    version: INDEX_VERSION, format: book.format, title, fileSize: currentSize,
+    version: INDEX_VERSION[book.format], format: book.format, title, fileSize: currentSize,
     lastModified: currentModified, chapters,
   };
   if (cached) {
@@ -129,6 +131,17 @@ function sessionForIndex(file: File, index: CachedBookIndex): BookReaderSession 
       return readTextChapter(file, chapter.title, chapter.locator);
     },
   };
+  if (index.format === 'epub') {
+    const sourceIndexes = index.chapters.map(({ locator }) => (locator as EpubChapterLocator).sourceIndex);
+    session.restoreProgress = (progress) => {
+      const next = sourceIndexes.findIndex((sourceIndex) => sourceIndex >= progress.chapterIndex);
+      const chapterIndex = next < 0 ? sourceIndexes.length - 1 : next;
+      return sourceIndexes[chapterIndex] === progress.chapterIndex
+        ? { ...progress, chapterIndex }
+        : { chapterIndex, scrollY: 0, textOffset: 0 };
+    };
+    session.toStoredProgress = (progress) => ({ ...progress, chapterIndex: sourceIndexes[progress.chapterIndex] });
+  }
   if (index.chapters.some(({ locator }) => locator.kind === 'stream')) {
     session.loadNextTextWindow = async (chapterIndex, offset) => {
       const chapter = index.chapters[chapterIndex];
@@ -164,9 +177,10 @@ function saveIndex(file: File, value: CachedBookIndex): void {
 function validIndex(value: unknown, format: Book['format'], fileSize: number, lastModified: number | null): value is CachedBookIndex {
   if (!value || typeof value !== 'object') return false;
   const index = value as Partial<CachedBookIndex>;
-  if (index.version !== INDEX_VERSION || index.format !== format || typeof index.title !== 'string'
+  if (index.version !== INDEX_VERSION[format] || index.format !== format || typeof index.title !== 'string'
     || !index.title.trim() || index.fileSize !== fileSize
     || index.lastModified !== lastModified || !Array.isArray(index.chapters) || index.chapters.length === 0) return false;
+  let previousSourceIndex = -1;
   return index.chapters.every((chapter) => {
     if (!chapter || typeof chapter.title !== 'string' || !chapter.title.trim() || !chapter.locator
       || typeof chapter.locator !== 'object') return false;
@@ -176,6 +190,8 @@ function validIndex(value: unknown, format: Book['format'], fileSize: number, la
     }
     if (format !== 'epub' || chapter.locator.kind !== 'epub') return false;
     const locator = chapter.locator;
+    if (!Number.isSafeInteger(locator.sourceIndex) || locator.sourceIndex <= previousSourceIndex) return false;
+    previousSourceIndex = locator.sourceIndex;
     return typeof locator.title === 'string' && typeof locator.path === 'string' && isSafeArchivePath(locator.path)
       && Number.isSafeInteger(locator.localHeaderOffset) && locator.localHeaderOffset >= 0
       && Number.isSafeInteger(locator.compressedSize) && locator.compressedSize >= 0 && locator.compressedSize <= fileSize

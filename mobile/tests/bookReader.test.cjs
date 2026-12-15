@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const ts = require('typescript');
 const fflate = require('fflate');
 
-function loadReader() {
+function loadReader({ legacyIndex } = {}) {
   const sourcePath = path.join(__dirname, '../src/bookReader.ts');
   const code = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -25,14 +25,15 @@ function loadReader() {
     close() {},
   };
   class File {
-    constructor(uri) { this.uri = uri; }
-    get exists() { return true; }
+    constructor(uri, name) { this.uri = name ? `cache/${name}` : uri; }
+    get exists() { return !this.uri.endsWith('.json') || Boolean(legacyIndex); }
     get size() { return data.length; }
     get lastModified() { return 1; }
     open() { return handle; }
-    async text() { throw new Error('No cache'); }
+    async text() { return JSON.stringify(legacyIndex); }
+    delete() { legacyIndex = undefined; }
   }
-  class Directory { constructor() { throw new Error('Cache disabled in test'); } }
+  class Directory { create() {} }
   const FileMode = { ReadOnly: 'r' };
   vm.runInNewContext(code, {
     exports: result.exports,
@@ -40,15 +41,15 @@ function loadReader() {
     require(id) {
       if (id === 'fflate') return fflate;
       if (id === 'expo-file-system') return { File, Directory, FileMode, Paths: { cache: 'cache' } };
-      if (id === './txtMetadata') {
-        const source = fs.readFileSync(path.join(__dirname, '../src/txtMetadata.ts'), 'utf8');
+      if (id === './txtMetadata' || id === './epub') {
+        const source = fs.readFileSync(path.join(__dirname, '../src', `${id}.ts`), 'utf8');
         const metadata = { exports: {} };
         const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-        vm.runInNewContext(code, { exports: metadata.exports, module: metadata, Uint8Array,
+        vm.runInNewContext(code, { exports: metadata.exports, module: metadata, Uint8Array, setTimeout,
           require: (name) => name === 'expo-file-system' ? { FileMode } : require(name) });
         return metadata.exports;
       }
-      if (id === './epub') return {};
+
       if (id === './libraryRepository') return {};
       return require(id);
     },
@@ -65,6 +66,33 @@ function loadReader() {
 }
 
 const book = { id: 'reader-test', title: 'Large.txt', uri: 'book://large', format: 'txt' };
+
+test('rebuilds legacy EPUB indexes while preserving the saved chapter across skipped pages', async () => {
+  const html = (body) => fflate.strToU8(`<html><body>${body}</body></html>`);
+  const bytes = fflate.zipSync({
+    'META-INF/container.xml': fflate.strToU8('<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'),
+    'book.opf': fflate.strToU8('<package><manifest>' + ['a', 'b', 'c'].map((id) =>
+      `<item id="${id}" href="${id}.html" media-type="application/xhtml+xml"/>`).join('')
+      + '</manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>'),
+    'a.html': html('<p>第一段</p>'),
+    'b.html': html('<img src="art.jpg"/>'),
+    'c.html': html('<p>第二段</p>'),
+  });
+  const harness = loadReader({ legacyIndex: { version: 2, format: 'epub', title: 'Old index', fileSize: bytes.length,
+    lastModified: 1, chapters: [{ title: 'Old chapter', locator: { kind: 'epub', title: 'Old chapter', path: 'b.html',
+      localHeaderOffset: 0, compression: 0, compressedSize: 1, uncompressedSize: 1, flags: 0, crc32: 0 } }] } });
+  harness.setBytes(bytes);
+  const reader = await harness.api.openBookReader({ ...book, title: 'Book', format: 'epub' });
+  assert.equal(reader.chapters.length, 2, 'discard unfiltered cache');
+  const progress = reader.restoreProgress({ chapterIndex: 2, scrollY: 44 });
+  assert.equal(progress.chapterIndex, 1);
+  assert.equal(progress.scrollY, 44);
+  assert.equal((await reader.loadChapter(progress.chapterIndex)).text, '第二段');
+  assert.equal(reader.toStoredProgress(progress).chapterIndex, 2);
+  const skipped = reader.restoreProgress({ chapterIndex: 1, scrollY: 42 });
+  assert.equal(skipped.chapterIndex, 1);
+  assert.equal(skipped.scrollY, 0);
+});
 
 test('ordinary large TXT opens lightly and streams bounded UTF-8-safe windows', async () => {
   const harness = loadReader();

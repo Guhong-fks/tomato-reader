@@ -6,19 +6,20 @@ import { createDebouncedProgressSaver } from './readerProgress';
 type UseReaderProgressOptions = {
   bookId: string;
   onError(error: string): void;
+  toStoredProgress?(progress: Progress): Progress;
 };
 
-export function useReaderProgress({ bookId, onError }: UseReaderProgressOptions) {
+export function useReaderProgress({ bookId, onError, toStoredProgress }: UseReaderProgressOptions) {
   const [progressSaveStatus, setProgressSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const progressSaver = useMemo(() => createDebouncedProgressSaver(
-    (progress) => persistProgress(bookId, progress),
+    (progress) => persistProgress(bookId, toStoredProgress?.(progress) ?? progress),
     (error) => {
       setProgressSaveStatus('error');
       onError(message(error));
     },
     400,
     () => setProgressSaveStatus('saved'),
-  ), [bookId, onError]);
+  ), [bookId, onError, toStoredProgress]);
 
   const scheduleProgressSave = useCallback((progress: Progress) => {
     setProgressSaveStatus('saving');

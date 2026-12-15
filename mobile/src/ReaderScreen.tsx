@@ -177,7 +177,9 @@ export default function ReaderScreen({
       - (continuousLayoutActive.current ? chapterStartY.current.get(activeChapterIndex.current) ?? 0 : 0)),
     textOffset: isStreaming ? visibleTextOffset.current : 0,
   }), [isStreaming]);
-  const { progressSaveStatus, scheduleProgressSave, flushProgress, markProgressSaveError } = useReaderProgress({ bookId: book.id, onError });
+  const { progressSaveStatus, scheduleProgressSave, flushProgress, markProgressSaveError } = useReaderProgress({
+    bookId: book.id, onError, toStoredProgress: reader.toStoredProgress,
+  });
   saveVisibleProgress.current = () => scheduleProgressSave(currentProgress());
 
   useEffect(() => {

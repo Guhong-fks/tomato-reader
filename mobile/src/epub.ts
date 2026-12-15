@@ -8,6 +8,7 @@ export type ImportedContent = { title: string; chapters: Chapter[] };
 export type EpubChapterLocator = {
   title: string;
   path: string;
+  sourceIndex: number;
   localHeaderOffset: number;
   compression: number;
   compressedSize: number;
@@ -115,10 +116,9 @@ function parseEpub(bytes: Uint8Array, fileName: string): ImportedContent {
     if (!content) continue;
     const html = strFromU8(content);
     const title = extractTitle(html) || `第 ${chapters.length + 1} 章`;
-    const text = htmlToText(html).split('\n\n');
-    if (text[0] === title) text.shift();
-    if (!text.length) continue;
-    chapters.push({ title, text: text.join('\n\n') });
+    const text = extractChapterText(html, title);
+    if (!text) continue;
+    chapters.push({ title, text });
   }
   if (!chapters.length) throw new Error('EPUB 中没有可阅读的正文章节');
   return { title: textValue(metadata.title) || stripExtension(fileName), chapters };
@@ -165,6 +165,12 @@ function htmlToText(html: string) {
 function extractTitle(html: string) {
   const value = html.match(/<(?:title|h1|h2)\b[^>]*>([\s\S]*?)<\/(?:title|h1|h2)>/i)?.[1];
   return value ? decodeEntities(value.replace(/<[^>]+>/g, '').trim()) : '';
+}
+
+function extractChapterText(html: string, title: string): string {
+  const text = htmlToText(html);
+  if (text === title) return '';
+  return text.startsWith(`${title}\n\n`) ? text.slice(title.length + 2) : text;
 }
 
 function decodeEntities(value: string) {
@@ -230,6 +236,7 @@ export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: str
     const opfDirectory = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
     const chapters: EpubChapterLocator[] = [];
     let indexedChapterBytes = 0;
+    let sourceIndex = 0;
     for (const value of toArray(record(packageNode.spine).itemref)) {
       const href = manifest.get(String(record(value)['@_idref'] ?? ''));
       if (!href) continue;
@@ -240,8 +247,10 @@ export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: str
       if (indexedChapterBytes > MAX_INDEXED_CHAPTER_EXPANSION_BYTES) throw new Error('EPUB 正文总大小超出支持范围');
       const html = strFromU8(readZipEntry(handle, entry));
       const title = extractTitle(html) || `第 ${chapters.length + 1} 章`;
-      chapters.push({ ...entry, title, path });
-      if (chapters.length % 8 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      // Keep the legacy chapter number for progress, even when the text reader skips this page.
+      const chapterSourceIndex = sourceIndex++;
+      if (extractChapterText(html, title)) chapters.push({ ...entry, title, path, sourceIndex: chapterSourceIndex });
+      if (sourceIndex % 8 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     if (!chapters.length) throw new Error('EPUB 中没有可阅读的正文章节');
     return { title: textValue(metadata.title) || stripExtension(fileName), chapters };
@@ -256,9 +265,7 @@ export function readEpubReaderChapter(file: RandomAccessFile, locator: EpubChapt
   try {
     const html = strFromU8(readZipEntry(handle, locator));
     const title = extractTitle(html) || locator.title || `第 ${chapterNumber + 1} 章`;
-    const text = htmlToText(html).split('\n\n');
-    if (text[0] === title) text.shift();
-    const body = text.join('\n\n').trim();
+    const body = extractChapterText(html, title);
     if (!body) throw new Error('EPUB 正文章节为空');
     return { title, text: body };
   } finally {

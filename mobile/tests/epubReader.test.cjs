@@ -142,6 +142,28 @@ test('indexed EPUB follows spine order and reads stored and deflated chapters on
   assert.equal(chapter.text, '第二段正文');
 });
 
+test('EPUB opens at the first readable chapter and skips image-only pages between chapters', async () => {
+  const harness = loadEpub();
+  const withImages = opf.replace('</manifest>',
+    '<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>'
+    + '<item id="illustration" href="illustration.xhtml" media-type="application/xhtml+xml"/></manifest>')
+    .replace('<spine>', '<spine><itemref idref="cover"/>')
+    .replace('<itemref idref="first"/>', '<itemref idref="illustration"/><itemref idref="first"/>');
+  const bytes = zip([
+    { name: 'META-INF/container.xml', content: container },
+    { name: 'OPS/book.opf', content: withImages },
+    { name: 'OPS/cover.xhtml', content: '<html><head><title>封面</title></head><body><svg><image href="cover.jpg"/></svg></body></html>' },
+    { name: 'OPS/illustration.xhtml', content: '<html><body><div><img src="illustration.jpg"/></div></body></html>' },
+    { name: 'OPS/chapter1.xhtml', content: chapterOne },
+    { name: 'OPS/chapter2.xhtml', content: chapterTwo },
+  ]);
+  await harness.withBytes(bytes, async (file) => {
+    const index = await harness.api.buildEpubReaderIndex(file, 'fallback.epub');
+    assert.equal(harness.api.readEpubReaderChapter(file, index.chapters[0], 0).text, '第二段正文');
+    assert.deepEqual(Array.from(index.chapters, (chapter) => chapter.path), ['OPS/chapter2.xhtml', 'OPS/chapter1.xhtml']);
+  });
+});
+
 test('indexed EPUB rejects a chapter with a bad CRC', async () => {
   const harness = loadEpub();
   // Point the second spine item at the deliberately corrupted entry.

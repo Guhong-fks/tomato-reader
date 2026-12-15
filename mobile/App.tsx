@@ -315,7 +315,8 @@ export default function App() {
       const reader = preparedReader ?? await openBookReader(book);
       const indexReadyAt = Date.now();
       readerBenchmark('index-ready', { bookId: book.id, format: book.format, chapterCount: reader.chapters.length, durationMs: indexReadyAt - openStartedAt, source: preparedReader ? 'prepared' : 'cache-or-build' });
-      const progress = await loadProgress(book.id);
+      const storedProgress = await loadProgress(book.id);
+      const progress = reader.restoreProgress?.(storedProgress) ?? storedProgress;
       const chapterIndex = Math.max(0, Math.min(reader.chapters.length - 1, progress.chapterIndex));
       const textOffset = reader.loadNextTextWindow ? (progress.textOffset ?? 0) : 0;
       const initialChapter = await reader.loadChapter(chapterIndex, textOffset);
