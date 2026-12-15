@@ -7,7 +7,7 @@ const appSource = fs.readFileSync(path.join(__dirname, '../App.tsx'), 'utf8');
 const stylesSource = fs.readFileSync(path.join(__dirname, '../src/appStyles.ts'), 'utf8');
 
 test('reader screen hides the system status bar without hiding it on the shelf', () => {
-  assert.match(appSource, /<StatusBar\b[^>]*\bhidden=\{screen\.kind === 'reader'\}/);
+  assert.match(appSource, /<StatusBar\b[^>]*\bhidden=\{screen\.kind === 'reader' \|\| screen\.kind === 'pdf-reader'\}/);
 });
 
 test('immersive reader does not keep the old status-bar top spacer', () => {

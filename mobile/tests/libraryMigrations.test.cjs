@@ -97,10 +97,10 @@ test('versioned migration preserves legacy shelf data and expands the single tas
   const repository = loadRepository(createAdapter(db));
 
   const books = await repository.loadBooks();
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
   assert.deepEqual(JSON.parse(JSON.stringify(books[0])), {
     id: 'old-book', title: '旧书', sourceTitle: '旧书', uri: 'file:///old.txt', format: 'txt',
-    createdAt: 42, chapterCount: 1, officialBookId: 'alpha~book', readingMode: 'local',
+    createdAt: 42, chapterCount: 1, officialBookId: 'alpha~book', readingMode: 'local', fileHash: null,
   });
   assert.deepEqual(JSON.parse(JSON.stringify(await repository.loadProgress('old-book'))), {
     chapterIndex: 3, scrollY: 88, textOffset: 0,
@@ -119,6 +119,21 @@ test('versioned migration preserves legacy shelf data and expands the single tas
 
   await repository.clearDownloadTask('old-task');
   assert.deepEqual(JSON.parse(JSON.stringify((await repository.loadDownloadTasks()).map((item) => item.outputBookId))), ['second-task']);
+
+  const pdfBook = {
+    id: 'pdf-1', title: '扫描书', uri: 'file:///pdf-1.pdf', format: 'pdf',
+    createdAt: 100, chapterCount: 12, fileHash: '1024:abcd:1234',
+  };
+  await repository.persistBook(pdfBook);
+  await repository.persistPdfProgress('pdf-1', { pageIndex: 7, pageCount: 12 });
+  assert.equal((await repository.findBookByFileHash('pdf', '1024:abcd:1234')).id, 'pdf-1');
+  assert.deepEqual(JSON.parse(JSON.stringify(await repository.loadPdfProgress('pdf-1'))), { pageIndex: 7, pageCount: 12 });
+  assert.deepEqual(JSON.parse(JSON.stringify(await repository.loadProgress('old-book'))), {
+    chapterIndex: 3, scrollY: 88, textOffset: 0,
+  });
+  await repository.removeBookFromLibrary('pdf-1');
+  assert.equal(await repository.findBookByFileHash('pdf', '1024:abcd:1234'), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(await repository.loadPdfProgress('pdf-1'))), { pageIndex: 0, pageCount: 0 });
 });
 
 test('persistBook upserts a duplicate id, replaces chapter mappings, and preserves reading progress', async (t) => {

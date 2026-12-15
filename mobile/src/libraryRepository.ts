@@ -15,7 +15,11 @@ export type Book = {
   officialBookId?: string | null;
   // Local books read a file; online books resolve chapters from a catalog.
   readingMode?: 'local' | 'online';
+  // Content fingerprint for local file deduplication (e.g. PDF).
+  fileHash?: string | null;
 };
+
+export type PdfProgress = { pageIndex: number; pageCount: number };
 
 export type SavedTomatoChapter = { id: string; title: string; order: number };
 export type DownloadTask = {
@@ -60,7 +64,7 @@ function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
   return pending;
 }
 
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 async function migrateUnversionedLegacySchema(db: SQLite.SQLiteDatabase) {
   await db.execAsync(`
@@ -135,9 +139,25 @@ async function migrateDownloadTasksToMultipleRows(db: SQLite.SQLiteDatabase) {
   await db.execAsync('DROP TABLE download_tasks; ALTER TABLE download_tasks_v2 RENAME TO download_tasks');
 }
 
+async function migrateAddPdfSupport(db: SQLite.SQLiteDatabase) {
+  const bookColumns = new Set((await db.getAllAsync<{ name: string }>('PRAGMA table_info(books)')).map((column) => column.name));
+  if (!bookColumns.has('fileHash')) {
+    await db.execAsync('ALTER TABLE books ADD COLUMN fileHash TEXT');
+  }
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS pdf_progress (
+      bookId TEXT PRIMARY KEY NOT NULL,
+      pageIndex INTEGER NOT NULL DEFAULT 0,
+      pageCount INTEGER NOT NULL DEFAULT 0,
+      updatedAt INTEGER NOT NULL
+    );
+  `);
+}
+
 const schemaMigrations: Array<{ version: number; apply: (db: SQLite.SQLiteDatabase) => Promise<void> }> = [
   { version: 1, apply: migrateUnversionedLegacySchema },
   { version: 2, apply: migrateDownloadTasksToMultipleRows },
+  { version: 3, apply: migrateAddPdfSupport },
 ];
 
 function database() {
@@ -233,13 +253,15 @@ export async function persistBook(book: Book, sourceChapters: SavedTomatoChapter
   const db = await database();
   await enqueueWrite(() => db.withExclusiveTransactionAsync(async (txn) => {
     await txn.runAsync(
-      `INSERT INTO books (id,title,sourceTitle,uri,format,createdAt,chapterCount,officialBookId,readingMode)
-       VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,
+      `INSERT INTO books (id,title,sourceTitle,uri,format,createdAt,chapterCount,officialBookId,readingMode,fileHash)
+       VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,
        sourceTitle=excluded.sourceTitle,uri=excluded.uri,format=excluded.format,
        createdAt=excluded.createdAt,chapterCount=excluded.chapterCount,
-       officialBookId=excluded.officialBookId,readingMode=excluded.readingMode`,
+       officialBookId=excluded.officialBookId,readingMode=excluded.readingMode,
+       fileHash=COALESCE(excluded.fileHash, books.fileHash)`,
       book.id, book.title, book.sourceTitle?.trim() || book.title, book.uri, book.format,
       book.createdAt, book.chapterCount, book.officialBookId ?? null, book.readingMode ?? 'local',
+      book.fileHash ?? null,
     );
     if (sourceChapters.length > 0) {
       await txn.runAsync('DELETE FROM tomato_book_chapters WHERE bookId=?', book.id);
@@ -317,9 +339,40 @@ export async function removeBookFromLibrary(id: string) {
   const db = await database();
   await enqueueWrite(() => db.withExclusiveTransactionAsync(async (txn) => {
     await txn.runAsync('DELETE FROM reading_progress WHERE bookId=?', id);
+    await txn.runAsync('DELETE FROM pdf_progress WHERE bookId=?', id);
     await txn.runAsync('DELETE FROM tomato_book_chapters WHERE bookId=?', id);
     await txn.runAsync('DELETE FROM books WHERE id=?', id);
   }));
+}
+
+export async function findBookByFileHash(format: BookFormat, fileHash: string): Promise<Book | null> {
+  if (!fileHash) return null;
+  const row = await (await database()).getFirstAsync<Book>(
+    'SELECT * FROM books WHERE format=? AND fileHash=? LIMIT 1',
+    format,
+    fileHash,
+  );
+  return row ?? null;
+}
+
+export async function loadPdfProgress(id: string): Promise<PdfProgress> {
+  const row = await (await database()).getFirstAsync<PdfProgress>(
+    'SELECT pageIndex,pageCount FROM pdf_progress WHERE bookId=?',
+    id,
+  );
+  return row ?? { pageIndex: 0, pageCount: 0 };
+}
+
+export async function persistPdfProgress(id: string, progress: PdfProgress) {
+  const db = await database();
+  const safePageIndex = Math.max(0, Math.floor(progress.pageIndex));
+  const safePageCount = Math.max(0, Math.floor(progress.pageCount));
+  await enqueueWrite(() => db.runAsync(
+    `INSERT INTO pdf_progress (bookId,pageIndex,pageCount,updatedAt) VALUES (?,?,?,?)
+     ON CONFLICT(bookId) DO UPDATE SET pageIndex=excluded.pageIndex,
+       pageCount=excluded.pageCount,updatedAt=excluded.updatedAt`,
+    id, safePageIndex, safePageCount, Date.now(),
+  ));
 }
 
 export async function loadProgress(id: string): Promise<Progress> {

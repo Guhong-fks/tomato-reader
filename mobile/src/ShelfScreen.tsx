@@ -233,7 +233,7 @@ export default function ShelfScreen({
           <View style={styles.bookCard}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`打开《${item.book.title}》，${item.book.chapterCount}章`}
+              accessibilityLabel={`打开《${item.book.title}》，${item.book.chapterCount}${item.book.format === 'pdf' ? '页' : '章'}`}
               accessibilityHint="点击阅读，长按打开书籍管理"
               disabled={busy || updatingBookId === item.book.id}
               style={({ pressed }) => [styles.bookCardMain, pressed && styles.pressed]}
@@ -253,7 +253,7 @@ export default function ShelfScreen({
             <View style={styles.bookCardFooter}>
               <View style={styles.bookMetaRow}>
                 <Text style={styles.formatBadge}>{item.book.readingMode === 'online' ? '在线' : item.book.format.toUpperCase()}</Text>
-                <Text style={styles.bookMeta}>{item.book.chapterCount} 章</Text>
+                <Text style={styles.bookMeta}>{item.book.chapterCount} {item.book.format === 'pdf' ? '页' : '章'}</Text>
               </View>
               {item.book.readingMode !== 'online' && item.book.format === 'txt' ? (
                 <Pressable

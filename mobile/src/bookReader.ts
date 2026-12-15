@@ -15,9 +15,10 @@ import type { Book, Progress } from './libraryRepository';
 type TextLocator = { kind: 'text'; start: number; end: number } | { kind: 'stream'; start: number; end: number };
 type ChapterLocator = TextLocator | ({ kind: 'epub' } & EpubChapterLocator);
 type IndexedChapter = { title: string; locator: ChapterLocator };
+type TextEpubFormat = 'txt' | 'epub';
 type CachedBookIndex = {
   version: 2 | 5;
-  format: Book['format'];
+  format: TextEpubFormat;
   title: string;
   fileSize: number;
   lastModified: number | null;
@@ -55,15 +56,14 @@ const STREAM_WINDOW_BYTES = 128 * 1024;
 const STREAM_LOOKAHEAD_BYTES = 16 * 1024;
 
 export async function openBookReader(book: Book): Promise<BookReaderSession> {
+  if (book.format === 'pdf') {
+    throw new Error('PDF 书籍请使用逐页阅读器打开');
+  }
+  const format: TextEpubFormat = book.format;
   const file = new File(book.uri);
   if (!file.exists) throw new Error('本地书籍文件不存在，请重新导入');
 
-  if (book.format === 'epub') {
-    const index = await getOrBuildIndex(book, file);
-    return sessionForIndex(file, index);
-  }
-
-  const index = await getOrBuildIndex(book, file);
+  const index = await getOrBuildIndex(book, format, file);
   return sessionForIndex(file, index);
 }
 
@@ -77,7 +77,7 @@ export function deleteBookReaderIndex(bookId: string): void {
   } catch { /* The disposable cache may already be unavailable. */ }
 }
 
-async function getOrBuildIndex(book: Book, file: File): Promise<CachedBookIndex> {
+async function getOrBuildIndex(book: Book, format: TextEpubFormat, file: File): Promise<CachedBookIndex> {
   const currentSize = file.size;
   const currentModified = file.lastModified;
   if (!/^[a-z0-9_-]{1,128}$/i.test(book.id)) throw new Error('本地书籍 ID 无效');
@@ -86,7 +86,7 @@ async function getOrBuildIndex(book: Book, file: File): Promise<CachedBookIndex>
   if (cached?.exists) {
     try {
       const parsed: unknown = JSON.parse(await cached.text());
-      if (validIndex(parsed, book.format, currentSize, currentModified)) return parsed;
+      if (validIndex(parsed, format, currentSize, currentModified)) return parsed;
     } catch {
       // Rebuild disposable index data after corruption or an interrupted write.
     }
@@ -95,7 +95,7 @@ async function getOrBuildIndex(book: Book, file: File): Promise<CachedBookIndex>
 
   let title = stripExtension(book.title);
   let chapters: IndexedChapter[];
-  if (book.format === 'txt') chapters = buildTextIndex(file, book.title);
+  if (format === 'txt') chapters = buildTextIndex(file, book.title);
   else {
     const epubIndex = await buildEpubReaderIndex(file, `${book.title}.epub`);
     title = epubIndex.title;
@@ -103,7 +103,7 @@ async function getOrBuildIndex(book: Book, file: File): Promise<CachedBookIndex>
   }
   if (!chapters.length) throw new Error('文件中没有可阅读的章节');
   const index: CachedBookIndex = {
-    version: INDEX_VERSION[book.format], format: book.format, title, fileSize: currentSize,
+    version: INDEX_VERSION[format], format, title, fileSize: currentSize,
     lastModified: currentModified, chapters,
   };
   if (cached) {
@@ -176,7 +176,7 @@ function saveIndex(file: File, value: CachedBookIndex): void {
   }
 }
 
-function validIndex(value: unknown, format: Book['format'], fileSize: number, lastModified: number | null): value is CachedBookIndex {
+function validIndex(value: unknown, format: TextEpubFormat, fileSize: number, lastModified: number | null): value is CachedBookIndex {
   if (!value || typeof value !== 'object') return false;
   const index = value as Partial<CachedBookIndex>;
   if (index.version !== INDEX_VERSION[format] || index.format !== format || typeof index.title !== 'string'

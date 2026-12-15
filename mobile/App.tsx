@@ -12,14 +12,18 @@ import {
 import { type BookFormat, type Chapter } from './src/epub';
 import { openBookReader, deleteBookReaderIndex, type BookReaderChapter, type BookReaderSession } from './src/bookReader';
 import ReaderScreen from './src/ReaderScreen';
+import PdfReaderScreen from './src/PdfReaderScreen';
 import { styles } from './src/appStyles';
 import UpdateCenter from './src/UpdateCenter';
 import { openOnlineShelfBook } from './src/onlineReader';
 import { readerBenchmark } from './src/readerBenchmark';
 import { createLocalId } from './src/id';
+import { cleanupPdfImportStaging, importPdfToLibrary } from './src/pdfImport';
+import { deletePdfPageCache } from './src/pdfPageCache';
 import {
   defaultReaderPreferences,
   loadBooks,
+  loadPdfProgress,
   loadProgress,
   loadReaderPreferences,
   loadTomatoChapterIds,
@@ -39,10 +43,13 @@ import { useDownloadTasks } from './src/useDownloadTasks';
 import NetworkImportScreen from './src/NetworkImportScreen';
 import ShelfScreen from './src/ShelfScreen';
 
-type Screen = { kind: 'shelf' } | {
-  kind: 'reader'; book: Book; reader: BookReaderSession; initialProgress: Progress; initialChapter: BookReaderChapter; readerSource: 'local' | 'online';
-  returnToImport?: boolean;
-};
+type Screen =
+  | { kind: 'shelf' }
+  | {
+    kind: 'reader'; book: Book; reader: BookReaderSession; initialProgress: Progress; initialChapter: BookReaderChapter; readerSource: 'local' | 'online';
+    returnToImport?: boolean;
+  }
+  | { kind: 'pdf-reader'; book: Book; initialPageIndex: number; pageCount: number };
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'shelf' });
@@ -90,6 +97,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    cleanupPdfImportStaging();
     const initializeBooks = async () => {
       const loaded = await loadBooks();
       await recoverTomatoUpdates(loaded);
@@ -121,7 +129,10 @@ export default function App() {
               setError('');
               try {
                 await removeBookFromLibrary(book.id);
-                if (book.readingMode !== 'online') deleteBookReaderIndex(book.id);
+                if (book.readingMode !== 'online') {
+                  if (book.format === 'pdf') deletePdfPageCache(book.id);
+                  else deleteBookReaderIndex(book.id);
+                }
                 await refresh();
                 try {
                   if (book.readingMode !== 'online') {
@@ -233,17 +244,36 @@ export default function App() {
     let localId = '';
     try {
       const picked = await DocumentPicker.getDocumentAsync({
-        type: ['application/epub+zip', 'application/zip', 'text/plain'],
-        copyToCacheDirectory: true,
+        type: ['application/epub+zip', 'application/zip', 'text/plain', 'application/pdf'],
+        copyToCacheDirectory: false,
       });
       if (picked.canceled) return;
       const asset = picked.assets[0];
       if (!asset) return;
       setBusy(true);
       const name = asset.name || 'book.txt';
+      const isPdfCandidate = name.toLowerCase().endsWith('.pdf') || asset.mimeType === 'application/pdf';
+      if (isPdfCandidate) {
+        readerBenchmark('file-selected', { format: 'pdf', selectionWaitMs: Date.now() - importStartedAt });
+        const imported = await importPdfToLibrary({
+          sourceUri: asset.uri,
+          fileName: name,
+          declaredSize: asset.size,
+        });
+        savedToShelf = imported.savedToShelf;
+        try {
+          await refresh();
+        } catch (refreshError) {
+          setError(`PDF 已保存到书架，但刷新列表失败：${message(refreshError)}`);
+          return;
+        }
+        await openBook(imported.book);
+        return;
+      }
+
       const format: BookFormat = name.toLowerCase().endsWith('.epub') ? 'epub' : 'txt';
       if (format === 'txt' && !name.toLowerCase().endsWith('.txt')) {
-        throw new Error('请选择 EPUB 或 TXT 文件');
+        throw new Error('请选择 EPUB、TXT 或 PDF 文件');
       }
 
       localId = createLocalId();
@@ -311,6 +341,22 @@ export default function App() {
     let fileBytes = 0;
     try { fileBytes = new File(book.uri).size; } catch { /* Read timing is still useful without a size. */ }
     readerBenchmark('open-start', { bookId: book.id, format: book.format, fileBytes });
+    if (book.format === 'pdf') {
+      try {
+        const pdfFile = new File(book.uri);
+        if (!pdfFile.exists) throw new Error('本地 PDF 文件不存在，请重新导入');
+        const pdfProgress = await loadPdfProgress(book.id);
+        const pageCount = Math.max(1, book.chapterCount || pdfProgress.pageCount || 1);
+        const initialPageIndex = Math.max(0, Math.min(pageCount - 1, pdfProgress.pageIndex));
+        setScreen({ kind: 'pdf-reader', book, initialPageIndex, pageCount });
+      } catch (e) {
+        setError(message(e));
+        Alert.alert('打开失败', message(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const reader = preparedReader ?? await openBookReader(book);
       const indexReadyAt = Date.now();
@@ -338,8 +384,8 @@ export default function App() {
   return (
     <SafeAreaProvider style={styles.root}>
       <StatusBar
-        hidden={screen.kind === 'reader'}
-        style={screen.kind === 'reader' && readerPreferences.darkMode ? 'light' : 'dark'}
+        hidden={screen.kind === 'reader' || screen.kind === 'pdf-reader'}
+        style={(screen.kind === 'reader' || screen.kind === 'pdf-reader') && readerPreferences.darkMode ? 'light' : 'dark'}
         animated
       />
       <ShelfScreen
@@ -390,6 +436,18 @@ export default function App() {
           }}
           onError={setError}
           onPreferencesChange={setReaderPreferences}
+        />
+      ) : screen.kind === 'pdf-reader' ? (
+        <PdfReaderScreen
+          book={screen.book}
+          initialPageIndex={screen.initialPageIndex}
+          pageCount={screen.pageCount}
+          darkMode={readerPreferences.darkMode}
+          onClose={() => {
+            setScreen({ kind: 'shelf' });
+            setError('');
+          }}
+          onError={setError}
         />
       ) : null}
       <NetworkImportScreen

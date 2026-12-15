@@ -2,7 +2,7 @@ import { Inflate, strFromU8, unzipSync } from 'fflate';
 import { XMLParser } from 'fast-xml-parser';
 import { FileMode, type FileHandle } from 'expo-file-system';
 
-export type BookFormat = 'epub' | 'txt';
+export type BookFormat = 'epub' | 'txt' | 'pdf';
 export type ChapterImage = { kind: 'image'; alt: string; load(): { uri: string; width: number; height: number } };
 export type ChapterPart = { kind: 'text'; text: string } | ChapterImage;
 export type Chapter = { title: string; text: string; parts?: ChapterPart[] };
