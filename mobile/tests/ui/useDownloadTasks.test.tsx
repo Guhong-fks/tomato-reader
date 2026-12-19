@@ -4,15 +4,34 @@ import { act, cleanup, renderHook } from '@testing-library/react-native';
 import { useDownloadTasks } from '../../src/useDownloadTasks';
 import { createLocalId } from '../../src/id';
 import { clearDownloadTask, loadDownloadTasks, persistDownloadTask, type Book, type DownloadTask } from '../../src/libraryRepository';
-import { discardTomatoDownloadFiles, downloadTomatoBook } from '../../src/tomatoDownload';
+import {
+  discardTomatoDownloadFiles,
+  downloadTomatoBook,
+  savePartialDownloadBook,
+} from '../../src/tomatoDownload';
 
 jest.mock('../../src/id', () => ({ createLocalId: jest.fn() }));
 jest.mock('../../src/libraryRepository', () => ({
   clearDownloadTask: jest.fn(), loadDownloadTasks: jest.fn(), persistDownloadTask: jest.fn(),
 }));
-jest.mock('../../src/tomatoDownload', () => ({
-  discardTomatoDownloadFiles: jest.fn(), downloadTomatoBook: jest.fn(),
-}));
+jest.mock('../../src/tomatoDownload', () => {
+  class MockDownloadChapterError extends Error {
+    readonly failure: unknown;
+    readonly completedCount: number;
+    constructor(failure: { message: string }, completedCount: number) {
+      super(failure.message);
+      this.name = 'DownloadChapterError';
+      this.failure = failure;
+      this.completedCount = completedCount;
+    }
+  }
+  return {
+    DownloadChapterError: MockDownloadChapterError,
+    discardTomatoDownloadFiles: jest.fn(),
+    downloadTomatoBook: jest.fn(),
+    savePartialDownloadBook: jest.fn(),
+  };
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -224,9 +243,95 @@ describe('useDownloadTasks with the real React scheduler', () => {
     await act(async () => { await result.current.discardDownloadTask(task('active')); });
     expect(discardTomatoDownloadFiles).not.toHaveBeenCalled();
     await act(async () => { await result.current.discardDownloadTask(paused); });
-    expect(discardTomatoDownloadFiles).toHaveBeenCalledWith('paused');
+    expect(discardTomatoDownloadFiles).toHaveBeenCalledWith('paused', {
+      officialBookId: 'alpha~paused',
+      chapterIds: ['alpha~chapter-paused'],
+    });
     expect(clearDownloadTask).toHaveBeenCalledWith('paused');
     expect(result.current.downloadTasks.map((item) => item.outputBookId)).toEqual(['active']);
+  });
+
+  test('savePartialDownloadTask saves cached prefix and removes the download task', async () => {
+    const paused: DownloadTask = { ...task('partial', 'paused'), completedCount: 1 };
+    jest.mocked(loadDownloadTasks).mockResolvedValue([paused]);
+    jest.mocked(savePartialDownloadBook).mockResolvedValue({ book: book('partial'), savedCount: 1 });
+    const settings = options();
+    const { result } = await renderHook(() => useDownloadTasks(settings));
+    await act(async () => { await result.current.restoreTasks([]); });
+    let ok = false;
+    await act(async () => { ok = await result.current.savePartialDownloadTask(paused); });
+    expect(ok).toBe(true);
+    expect(savePartialDownloadBook).toHaveBeenCalledWith(expect.objectContaining({ localBookId: 'partial' }));
+    expect(clearDownloadTask).toHaveBeenCalledWith('partial');
+    expect(settings.refresh).toHaveBeenCalledTimes(1);
+    expect(result.current.downloadTasks).toEqual([]);
+  });
+
+  test('skipFailedChapterAndResume marks the failed chapter skipped and queues the task', async () => {
+    const paused: DownloadTask = {
+      ...task('skip-me', 'paused'),
+      chapters: [
+        { id: 'alpha~c1', title: '第一章' },
+        { id: 'alpha~c2', title: '第二章' },
+      ],
+      lastFailure: {
+        chapterIndex: 0,
+        chapterTitle: '第一章',
+        kind: 'vip',
+        message: '需要登录',
+        retryable: false,
+        at: 1,
+      },
+    };
+    jest.mocked(loadDownloadTasks).mockResolvedValue([paused]);
+    const { result } = await renderHook(() => useDownloadTasks(options()));
+    await act(async () => { await result.current.restoreTasks([]); });
+    await act(async () => { await result.current.skipFailedChapterAndResume(paused); });
+    expect(persistDownloadTask).toHaveBeenCalledWith(expect.objectContaining({
+      outputBookId: 'skip-me',
+      status: 'queued',
+      chapters: [
+        { id: 'alpha~c1', title: '第一章', skipped: true },
+        { id: 'alpha~c2', title: '第二章' },
+      ],
+    }));
+  });
+
+  test('switchTaskSource keeps downloaded chapter provenance and resumes from new source', async () => {
+    const paused: DownloadTask = {
+      ...task('switch-me', 'paused'),
+      sourceName: '旧源',
+      chapters: [
+        { id: 'alpha~c1', title: '第一章' },
+        { id: 'alpha~c2', title: '第二章' },
+      ],
+      completedCount: 1,
+    };
+    jest.mocked(loadDownloadTasks).mockResolvedValue([paused]);
+    const { result } = await renderHook(() => useDownloadTasks(options()));
+    await act(async () => { await result.current.restoreTasks([]); });
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.switchTaskSource(paused, {
+        newBookId: 'beta~book',
+        newSourceName: '新源',
+        keptCount: 1,
+        remainingChapters: [{ id: 'beta~c2', title: '第二章' }, { id: 'beta~c3', title: '第三章' }],
+      });
+    });
+    expect(ok).toBe(true);
+    expect(persistDownloadTask).toHaveBeenCalledWith(expect.objectContaining({
+      outputBookId: 'switch-me',
+      officialBookId: 'beta~book',
+      sourceName: '新源',
+      status: 'queued',
+      completedCount: 1,
+      chapters: [
+        { id: 'alpha~c1', title: '第一章', sourceBookId: 'alpha~switch-me', sourceName: '旧源' },
+        { id: 'beta~c2', title: '第二章', sourceBookId: 'beta~book', sourceName: '新源' },
+        { id: 'beta~c3', title: '第三章', sourceBookId: 'beta~book', sourceName: '新源' },
+      ],
+    }));
   });
 
   test('the run entry atomically reserves even a retired-source task while its pause is persisted', async () => {

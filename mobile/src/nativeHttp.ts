@@ -24,32 +24,44 @@ type PublicRequestOptions = {
 export async function nativeRequestText(url: string, signal?: AbortSignal, timeoutMs = 25000,
   options: PublicRequestOptions = {}): Promise<string> {
   if (signal?.aborted) throw new Error('下载已取消');
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal?.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, timeoutMs);
   const origin = new URL(url).origin;
   const delay = Math.max(0, (nextRequests.get(origin) ?? 0) - Date.now());
   nextRequests.set(origin, Date.now() + delay + 1000);
   try {
-    if (delay) await pause(delay, controller.signal);
+    if (delay) await pause(delay, signal ?? new AbortController().signal);
     let response: Response | undefined;
+    let lastAttemptTimedOut = false;
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (controller.signal.aborted) throw new Error('请求已取消');
+      if (signal?.aborted) throw new Error('下载已取消');
+      lastAttemptTimedOut = false;
+      const attemptController = new AbortController();
+      const abortAttempt = () => attemptController.abort();
+      signal?.addEventListener('abort', abortAttempt, { once: true });
+      const timeout = setTimeout(() => {
+        lastAttemptTimedOut = true;
+        attemptController.abort();
+      }, timeoutMs);
       try {
-        response = await fetch(url, { signal: controller.signal, credentials: options.credentials ?? 'omit',
+        response = await fetch(url, { signal: attemptController.signal, credentials: options.credentials ?? 'omit',
           method: options.method ?? 'GET', body: options.body, headers: {
           Accept: 'text/html,application/json',
           'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
           ...options.headers,
         } });
       } catch (error) {
-        if (controller.signal.aborted || attempt === 2) throw error;
-        await pause(1000, controller.signal);
+        if (signal?.aborted) throw error;
+        if (attempt === 2) {
+          if (lastAttemptTimedOut) throw new Error('书源请求超时，请重试');
+          throw error;
+        }
+        await pause(attempt === 0 ? 1000 : 2000, signal ?? new AbortController().signal);
         continue;
+      } finally {
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort', abortAttempt);
       }
       if ((response.status === 429 || response.status >= 500) && attempt < 2) {
-        await pause(1000, controller.signal);
+        await pause(attempt === 0 ? 1000 : 2000, signal ?? new AbortController().signal);
         continue;
       }
       break;
@@ -73,10 +85,9 @@ export async function nativeRequestText(url: string, signal?: AbortSignal, timeo
     return decodeWebText(bytes, response.headers.get('content-type') ?? '');
   } catch (error) {
     if (signal?.aborted) throw new Error('下载已取消');
-    if (controller.signal.aborted) throw new Error('书源请求超时，请重试');
     if (error instanceof TypeError || (error instanceof Error && /fetch failed|network request failed/i.test(error.message))) {
       throw new Error('无法访问书源，请检查手机网络或更换书源');
     }
     throw error;
-  } finally { clearTimeout(timeout); signal?.removeEventListener('abort', abort); }
+  }
 }

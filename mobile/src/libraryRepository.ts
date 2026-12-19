@@ -21,16 +21,43 @@ export type Book = {
 
 export type PdfProgress = { pageIndex: number; pageCount: number };
 
-export type SavedTomatoChapter = { id: string; title: string; order: number };
+export type SavedTomatoChapter = { id: string; title: string; order: number; sourceBookId?: string };
+export type DownloadTaskFailureKind = 'network' | 'timeout' | 'rate_limit' | 'challenge' | 'vip' | 'encoding' | 'missing' | 'unknown';
+export type DownloadTaskFailure = {
+  chapterIndex: number;
+  chapterTitle: string;
+  kind: DownloadTaskFailureKind;
+  message: string;
+  retryable: boolean;
+  at: number;
+};
+export type DownloadTaskSourceSwitch = {
+  fromBookId: string;
+  toBookId: string;
+  atIndex: number;
+  switchedAt: number;
+};
+export type DownloadTaskChapter = {
+  id: string;
+  title: string;
+  accessible?: boolean;
+  skipped?: boolean;
+  sourceBookId?: string;
+  sourceName?: string;
+};
 export type DownloadTask = {
   version: 1;
   outputBookId: string;
   title: string;
   officialBookId: string;
-  chapters: Array<{ id: string; title: string; accessible?: boolean }>;
+  sourceName?: string;
+  chapters: DownloadTaskChapter[];
   firstChapterNumber: number;
   status: 'running' | 'paused' | 'queued';
   lastError: string;
+  completedCount?: number;
+  lastFailure?: DownloadTaskFailure;
+  switchedSources?: DownloadTaskSourceSwitch[];
 };
 
 export type Progress = { chapterIndex: number; scrollY: number; textOffset?: number };
@@ -64,7 +91,7 @@ function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
   return pending;
 }
 
-const CURRENT_SCHEMA_VERSION = 3;
+const CURRENT_SCHEMA_VERSION = 4;
 
 async function migrateUnversionedLegacySchema(db: SQLite.SQLiteDatabase) {
   await db.execAsync(`
@@ -154,10 +181,21 @@ async function migrateAddPdfSupport(db: SQLite.SQLiteDatabase) {
   `);
 }
 
+async function migrateAddChapterSourceBookId(db: SQLite.SQLiteDatabase) {
+  const columns = new Set((await db.getAllAsync<{ name: string }>('PRAGMA table_info(tomato_book_chapters)')).map((column) => column.name));
+  if (!columns.has('sourceBookId')) {
+    await db.execAsync('ALTER TABLE tomato_book_chapters ADD COLUMN sourceBookId TEXT');
+  }
+  await db.execAsync(
+    'UPDATE tomato_book_chapters SET sourceBookId = (SELECT officialBookId FROM books WHERE books.id = tomato_book_chapters.bookId) WHERE sourceBookId IS NULL',
+  );
+}
+
 const schemaMigrations: Array<{ version: number; apply: (db: SQLite.SQLiteDatabase) => Promise<void> }> = [
   { version: 1, apply: migrateUnversionedLegacySchema },
   { version: 2, apply: migrateDownloadTasksToMultipleRows },
   { version: 3, apply: migrateAddPdfSupport },
+  { version: 4, apply: migrateAddChapterSourceBookId },
 ];
 
 function database() {
@@ -184,6 +222,29 @@ export async function loadBooks() {
   return (await database()).getAllAsync<Book>('SELECT * FROM books ORDER BY createdAt DESC');
 }
 
+const VALID_FAILURE_KINDS = new Set<DownloadTaskFailureKind>([
+  'network', 'timeout', 'rate_limit', 'challenge', 'vip', 'encoding', 'missing', 'unknown',
+]);
+
+function decodeDownloadTaskFailure(value: unknown): DownloadTaskFailure | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as Partial<DownloadTaskFailure>;
+  if (typeof candidate.chapterIndex !== 'number' || !Number.isSafeInteger(candidate.chapterIndex) || candidate.chapterIndex < 0
+    || typeof candidate.chapterTitle !== 'string' || !candidate.chapterTitle.trim()
+    || typeof candidate.kind !== 'string' || !VALID_FAILURE_KINDS.has(candidate.kind as DownloadTaskFailureKind)
+    || typeof candidate.message !== 'string'
+    || typeof candidate.retryable !== 'boolean'
+    || typeof candidate.at !== 'number' || !Number.isFinite(candidate.at)) return undefined;
+  return {
+    chapterIndex: candidate.chapterIndex,
+    chapterTitle: candidate.chapterTitle,
+    kind: candidate.kind as DownloadTaskFailureKind,
+    message: candidate.message,
+    retryable: candidate.retryable,
+    at: candidate.at,
+  };
+}
+
 function decodeDownloadTask(taskJson: string): DownloadTask | null {
   try {
     const value: unknown = JSON.parse(taskJson);
@@ -196,9 +257,13 @@ function decodeDownloadTask(taskJson: string): DownloadTask | null {
       || (task.status !== 'running' && task.status !== 'paused' && task.status !== 'queued')) return null;
     if (!task.chapters.every((chapter) => chapter && typeof chapter.id === 'string' && !!chapter.id.trim()
       && typeof chapter.title === 'string' && !!chapter.title.trim()
-      && (chapter.accessible === undefined || typeof chapter.accessible === 'boolean'))) return null;
+      && (chapter.accessible === undefined || typeof chapter.accessible === 'boolean')
+      && (chapter.skipped === undefined || typeof chapter.skipped === 'boolean')
+      && (chapter.sourceBookId === undefined || (typeof chapter.sourceBookId === 'string' && !!chapter.sourceBookId.trim()))
+      && (chapter.sourceName === undefined || typeof chapter.sourceName === 'string'))) return null;
     const legacyServiceTask = task.downloaderMode === 'service';
-    return {
+    const lastFailure = decodeDownloadTaskFailure(task.lastFailure);
+    const decoded: DownloadTask = {
       version: 1,
       outputBookId: task.outputBookId,
       title: task.title,
@@ -210,6 +275,22 @@ function decodeDownloadTask(taskJson: string): DownloadTask | null {
         ? '电脑下载服务已停用，此任务已暂停。'
         : typeof task.lastError === 'string' ? task.lastError : '',
     };
+    if (typeof task.sourceName === 'string' && task.sourceName.trim()) decoded.sourceName = task.sourceName;
+    if (typeof task.completedCount === 'number' && Number.isSafeInteger(task.completedCount) && task.completedCount >= 0) {
+      decoded.completedCount = Math.min(task.completedCount, task.chapters.length);
+    }
+    if (lastFailure) decoded.lastFailure = lastFailure;
+    if (Array.isArray(task.switchedSources)) {
+      const validSwitches = task.switchedSources.filter((entry): entry is DownloadTaskSourceSwitch => Boolean(
+        entry && typeof entry === 'object'
+        && typeof entry.fromBookId === 'string' && !!entry.fromBookId.trim()
+        && typeof entry.toBookId === 'string' && !!entry.toBookId.trim()
+        && typeof entry.atIndex === 'number' && Number.isSafeInteger(entry.atIndex) && entry.atIndex >= 0
+        && typeof entry.switchedAt === 'number' && Number.isFinite(entry.switchedAt),
+      ));
+      if (validSwitches.length) decoded.switchedSources = validSwitches;
+    }
+    return decoded;
   } catch { return null; }
 }
 
@@ -267,9 +348,10 @@ export async function persistBook(book: Book, sourceChapters: SavedTomatoChapter
       await txn.runAsync('DELETE FROM tomato_book_chapters WHERE bookId=?', book.id);
       for (const chapter of sourceChapters) {
         await txn.runAsync(
-          `INSERT INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder) VALUES (?,?,?,?)
-           ON CONFLICT(bookId,chapterId) DO UPDATE SET title=excluded.title,chapterOrder=excluded.chapterOrder`,
-          book.id, chapter.id, chapter.title, chapter.order,
+          `INSERT INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder,sourceBookId) VALUES (?,?,?,?,?)
+           ON CONFLICT(bookId,chapterId) DO UPDATE SET title=excluded.title,chapterOrder=excluded.chapterOrder,
+           sourceBookId=COALESCE(excluded.sourceBookId, tomato_book_chapters.sourceBookId)`,
+          book.id, chapter.id, chapter.title, chapter.order, chapter.sourceBookId ?? book.officialBookId ?? null,
         );
       }
     }
@@ -328,8 +410,8 @@ export async function saveTomatoUpdate(bookId: string, chapterCount: number, cha
     await txn.runAsync('UPDATE books SET chapterCount=? WHERE id=?', chapterCount, bookId);
     for (const chapter of chapters) {
       await txn.runAsync(
-        'INSERT OR IGNORE INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder) VALUES (?,?,?,?)',
-        bookId, chapter.id, chapter.title, chapter.order,
+        'INSERT OR IGNORE INTO tomato_book_chapters (bookId,chapterId,title,chapterOrder,sourceBookId) VALUES (?,?,?,?,?)',
+        bookId, chapter.id, chapter.title, chapter.order, chapter.sourceBookId ?? null,
       );
     }
   }));

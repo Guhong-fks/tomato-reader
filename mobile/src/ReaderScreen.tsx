@@ -65,8 +65,11 @@ function ReaderIllustration({ image, darkMode, onLayout }: { image: ChapterImage
   if (!source) return <Text onLayout={onLayout} style={[styles.chapterBody, darkMode && styles.chapterBodyDark]}>
     {image.alt ? `图片无法显示：${image.alt}` : '图片无法显示'}
   </Text>;
+  const isSmallIcon = source.width < 120 && source.height < 120;
   return <Image accessible accessibilityLabel={image.alt || '书籍插图'} source={{ uri: source.uri }} resizeMode="contain" resizeMethod="resize"
-    style={{ width: '100%', aspectRatio: source.width / source.height, maxHeight: 840, marginVertical: 12 }}
+    style={isSmallIcon
+      ? { width: source.width, height: source.height, alignSelf: 'center', marginVertical: 12 }
+      : { width: '100%', aspectRatio: source.width / source.height, maxHeight: 840, marginVertical: 12 }}
     onLayout={onLayout} onError={() => setResult({ image, source: null })} />;
 }
 
@@ -116,8 +119,9 @@ export default function ReaderScreen({
     direction: 'previous' | 'next';
     chapterIndex: number;
     previousContentHeight: number;
-    previousScrollY: number;
+    lastHandledHeight: number;
     generation: number;
+    settleTimer?: ReturnType<typeof setTimeout>;
   } | null>(null);
   const userDragging = useRef(false);
   const [continuousListVersion, setContinuousListVersion] = useState(0);
@@ -320,22 +324,25 @@ export default function ReaderScreen({
     if (targetIndex < 0 || targetIndex >= reader.chapters.length || adjacentLoads.current.has(targetIndex)) return;
 
     const generation = continuousGeneration.current;
-    const previousContentHeight = pageMetrics.current.contentHeight;
-    const previousScrollY = pageMetrics.current.scrollY;
     adjacentLoads.current.set(targetIndex, generation);
     if (direction === 'next') setLoadingNextContinuousChapter(true);
     try {
       const chapter = await reader.loadChapter(targetIndex);
       if (closingRef.current || generation !== continuousGeneration.current || !continuousLayoutActive.current) return;
       if (continuousChaptersRef.current.some((entry) => entry.index === targetIndex)) return;
+      const previousContentHeight = pageMetrics.current.contentHeight;
+      if (pendingContinuousLayout.current?.settleTimer) {
+        clearTimeout(pendingContinuousLayout.current.settleTimer);
+      }
       pendingContinuousLayout.current = {
         direction,
         chapterIndex: targetIndex,
         previousContentHeight,
-        previousScrollY,
+        lastHandledHeight: previousContentHeight,
         generation,
       };
       if (direction === 'next') chapterStartY.current.set(targetIndex, previousContentHeight);
+      else chapterStartY.current.set(targetIndex, 0);
       const next = [...continuousChaptersRef.current, { index: targetIndex, chapter }]
         .sort((left, right) => left.index - right.index);
       continuousChaptersRef.current = next;
@@ -644,13 +651,13 @@ export default function ReaderScreen({
           ]}
           data={listData}
           keyExtractor={(item, index) => 'key' in item ? item.key : `${chapterIndex}-${index}`}
-          initialNumToRender={10}
-          maxToRenderPerBatch={10}
-          windowSize={7}
+          initialNumToRender={pageTurnMode === 'tap' ? Math.min(Math.max(20, listData.length), 80) : 10}
+          maxToRenderPerBatch={pageTurnMode === 'tap' ? 40 : 10}
+          windowSize={pageTurnMode === 'tap' ? 21 : 7}
           accessibilityLabel="阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页"
           onEndReached={isStreaming && pageTurnMode === 'scroll' && !streamDone
-            ? () => { void loadNextTextWindow(); }
-            : isContinuousScroll ? () => { void loadAdjacentChapter('next'); } : undefined}
+            ? () => { if (!restorePending.current && !closingRef.current) void loadNextTextWindow(); }
+            : isContinuousScroll ? () => { if (!restorePending.current && !closingRef.current) void loadAdjacentChapter('next'); } : undefined}
           onEndReachedThreshold={0.65}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
@@ -703,19 +710,28 @@ export default function ReaderScreen({
           onContentSizeChange={(_, height) => {
             pageMetrics.current.contentHeight = height;
             const pending = pendingContinuousLayout.current;
-            if (pending && pending.generation === continuousGeneration.current && height > pending.previousContentHeight) {
-              const addedHeight = height - pending.previousContentHeight;
+            if (pending && pending.generation === continuousGeneration.current && height > pending.lastHandledHeight) {
+              const addedHeight = height - pending.lastHandledHeight;
+              pending.lastHandledHeight = height;
               if (pending.direction === 'previous') {
-                for (const [index, startY] of chapterStartY.current) chapterStartY.current.set(index, startY + addedHeight);
+                for (const [index, startY] of chapterStartY.current) {
+                  if (index > pending.chapterIndex) chapterStartY.current.set(index, startY + addedHeight);
+                }
                 chapterStartY.current.set(pending.chapterIndex, 0);
-                const targetY = pending.previousScrollY + addedHeight;
+                const targetY = pageMetrics.current.scrollY + addedHeight;
                 pageMetrics.current.scrollY = targetY;
                 if (restorePending.current) restoreTargetY.current += addedHeight;
                 scroll.current?.scrollToOffset({ offset: targetY, animated: false });
+                if (pending.settleTimer) clearTimeout(pending.settleTimer);
+                pending.settleTimer = setTimeout(() => {
+                  if (pendingContinuousLayout.current === pending) {
+                    pendingContinuousLayout.current = null;
+                  }
+                }, 350);
               } else {
                 chapterStartY.current.set(pending.chapterIndex, pending.previousContentHeight);
+                pendingContinuousLayout.current = null;
               }
-              pendingContinuousLayout.current = null;
             }
             if (height > 0 && !restorePending.current) pageTurnReady.current = true;
             if (restorePending.current) restorePositionIfReady(height);
@@ -728,7 +744,13 @@ export default function ReaderScreen({
             }
           }}
           onScroll={(event) => onScroll(event.nativeEvent.contentOffset.y)}
-          onScrollBeginDrag={() => { userDragging.current = true; }}
+          onScrollBeginDrag={() => {
+            userDragging.current = true;
+            if (pendingContinuousLayout.current?.direction === 'previous') {
+              if (pendingContinuousLayout.current.settleTimer) clearTimeout(pendingContinuousLayout.current.settleTimer);
+              pendingContinuousLayout.current = null;
+            }
+          }}
           onScrollEndDrag={() => { userDragging.current = false; }}
           scrollEventThrottle={16}
           scrollEnabled={!closing && pageTurnMode === 'scroll'}

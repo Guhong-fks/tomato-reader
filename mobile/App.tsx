@@ -83,6 +83,9 @@ export default function App() {
     pauseDownloadTask,
     resumeDownloadTask,
     discardDownloadTask,
+    savePartialDownloadTask,
+    skipFailedChapterAndResume,
+    switchTaskSource,
   } = useDownloadTasks({
     loading,
     refresh,
@@ -156,8 +159,9 @@ export default function App() {
 
   const checkBookUpdates = async (book: Book) => {
     if (book.readingMode === 'online' || book.format !== 'txt' || updatingBookId || deletingBookId) return;
-    if (downloadTasks.length > 0) {
-      Alert.alert('先处理下载任务', '请先从书架继续或移除尚未完成的下载任务。');
+    if (downloadTasks.some((task) => task.outputBookId === book.id
+      || (Boolean(book.officialBookId) && task.officialBookId === book.officialBookId))) {
+      Alert.alert('先处理下载任务', '这本书有尚未完成的下载任务，请先继续或移除后再检查更新。');
       return;
     }
     updatePauseRequested.current = false;
@@ -410,6 +414,9 @@ export default function App() {
         onPauseDownloadTask={pauseDownloadTask}
         onResumeDownloadTask={resumeDownloadTask}
         onDiscardDownloadTask={discardDownloadTask}
+        onSavePartialDownloadTask={savePartialDownloadTask}
+        onSkipFailedChapter={skipFailedChapterAndResume}
+        onSwitchTaskSource={switchTaskSource}
       />
       {screen.kind === 'reader' ? (
         <ReaderScreen

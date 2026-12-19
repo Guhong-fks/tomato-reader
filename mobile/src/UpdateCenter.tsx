@@ -25,7 +25,7 @@ export default function UpdateCenter({ visible, onClose }: UpdateCenterProps) {
     ? '检查 preview 通道中的轻量更新。'
     : '当前安装包未配置 EAS 热更新通道，完成 EAS 项目配置并重装 APK 后可用。');
   const [apkPhase, setApkPhase] = useState<ApkPhase>('idle');
-  const [apkMessage, setApkMessage] = useState('从本项目的 GitHub Releases 检查稳定版安装包。');
+  const [apkMessage, setApkMessage] = useState('从本项目的 GitHub Releases 检查 preview / 最新安装包。');
   const [latestRelease, setLatestRelease] = useState<AppRelease | null>(null);
   const [apkProgress, setApkProgress] = useState('');
   const closeUpdateCenter = () => {
@@ -81,23 +81,24 @@ export default function UpdateCenter({ visible, onClose }: UpdateCenterProps) {
 
   const checkApk = async () => {
     setApkPhase('checking');
-    setApkMessage('正在读取本项目的最新稳定 Release…');
+    setApkMessage('正在读取本项目的最新 Release（含 preview）…');
     setLatestRelease(null);
     setApkProgress('');
     try {
       const release = await fetchLatestRelease();
       if (!release) {
         setApkPhase('no-release');
-        setApkMessage('GitHub Releases 暂无稳定版；发布 v主版本.次版本.修订号 标签后会在这里显示。');
+        setApkMessage('GitHub Releases 暂无可下载的 APK；发布带 .apk 附件的 Release（含 preview）后会在这里显示。');
         return;
       }
       setLatestRelease(release);
+      const kindLabel = release.prerelease ? '预览版' : '正式版';
       if (isNewerRelease(release, appVersion)) {
         setApkPhase('available');
-        setApkMessage(`发现完整更新 v${release.version} · ${formatFileSize(release.assetSize)}`);
+        setApkMessage(`发现${kindLabel}更新 v${release.version} · ${formatFileSize(release.assetSize)}`);
       } else {
         setApkPhase('current');
-        setApkMessage(`当前为最新稳定版（GitHub v${release.version}）。`);
+        setApkMessage(`当前已是最新版本（GitHub ${kindLabel} v${release.version}）。`);
       }
     } catch (error) {
       setApkPhase('error');

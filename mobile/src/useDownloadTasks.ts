@@ -7,9 +7,15 @@ import {
   persistDownloadTask,
   type Book,
   type DownloadTask,
+  type DownloadTaskFailure,
 } from './libraryRepository';
 import { MAX_CONCURRENT_DOWNLOAD_TASKS, selectRunnableDownloadTasks } from './downloadTaskQueue';
-import { discardTomatoDownloadFiles, downloadTomatoBook } from './tomatoDownload';
+import {
+  DownloadChapterError,
+  discardTomatoDownloadFiles,
+  downloadTomatoBook,
+  savePartialDownloadBook,
+} from './tomatoDownload';
 
 type UseDownloadTasksOptions = {
   loading: boolean;
@@ -21,7 +27,7 @@ type UseDownloadTasksOptions = {
   onCompletedOpen?(book: Book): void;
 };
 
-type NewDownloadTask = Pick<DownloadTask, 'title' | 'officialBookId' | 'chapters' | 'firstChapterNumber'>;
+type NewDownloadTask = Pick<DownloadTask, 'title' | 'officialBookId' | 'sourceName' | 'chapters' | 'firstChapterNumber'>;
 
 export function useDownloadTasks(options: UseDownloadTasksOptions) {
   const [downloadTasks, setDownloadTasks] = useState<DownloadTask[]>([]);
@@ -77,7 +83,8 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
     const controller = new AbortController();
     downloadControllers.current.set(task.outputBookId, controller);
     if (openWhenComplete) openWhenDownloadCompletes.current.add(task.outputBookId);
-    const running: DownloadTask = { ...task, status: 'running', lastError: '' };
+    const running: DownloadTask = { ...task, status: 'running', lastError: '', lastFailure: undefined };
+    let trackedCompletedCount = task.completedCount ?? 0;
     try {
       if (/^(?:\d{1,30}$|tomato~)/.test(task.officialBookId)) {
         const paused: DownloadTask = { ...task, status: 'paused', lastError: '番茄来源已下线，无法继续联网下载；已完成章节仍保留。' };
@@ -99,6 +106,13 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
         localBookId: task.outputBookId,
         signal: controller.signal,
         onProgress: (progress) => setDownloadProgress((current) => ({ ...current, [task.outputBookId]: progress })),
+        onProgressDetail: (detail) => {
+          trackedCompletedCount = detail.completedCount;
+          updateDownloadTasks((current) => current.map((item) => item.outputBookId === task.outputBookId
+            && item.completedCount !== detail.completedCount
+            ? { ...item, completedCount: detail.completedCount }
+            : item));
+        },
       });
       await clearDownloadTask(task.outputBookId);
       removeDownloadTaskState(task.outputBookId);
@@ -111,7 +125,18 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       }
     } catch (error) {
       const detail = controller.signal.aborted ? '' : message(error);
-      const paused: DownloadTask = { ...running, status: 'paused', lastError: detail };
+      let lastFailure: DownloadTaskFailure | undefined;
+      if (!controller.signal.aborted && error instanceof DownloadChapterError) {
+        trackedCompletedCount = error.completedCount;
+        lastFailure = error.failure;
+      }
+      const paused: DownloadTask = {
+        ...running,
+        status: 'paused',
+        lastError: detail,
+        completedCount: trackedCompletedCount,
+        ...(lastFailure ? { lastFailure } : {}),
+      };
       try { await persistDownloadTask(paused); } catch (saveError) {
         optionsRef.current.setError(`下载已停止，但任务状态保存失败：${message(saveError)}`);
       }
@@ -120,7 +145,7 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       if (controller.signal.aborted) {
         optionsRef.current.setNetworkImportError('下载已暂停；已完成章节已保留，继续任务即可接着下载。');
       } else if (optionsRef.current.isNetworkImportOpen || openWhenComplete) {
-        optionsRef.current.setNetworkImportError(`下载暂时中断：${detail}。任务已保留，可从书架继续。`);
+        optionsRef.current.setNetworkImportError(`下载暂时中断：${detail}。已完成章节已保留，可从书架继续或先保存已下载部分。`);
       }
     } finally {
       if (downloadControllers.current.get(task.outputBookId) === controller) {
@@ -202,7 +227,18 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
   const discardDownloadTask = useCallback(async (task: DownloadTask) => {
     if (downloadControllers.current.has(task.outputBookId)) return;
     try {
-      await discardTomatoDownloadFiles(task.outputBookId);
+      const grouped = new Map<string, string[]>();
+      for (const chapter of task.chapters) {
+        const sourceId = chapter.sourceBookId || task.officialBookId;
+        const list = grouped.get(sourceId);
+        if (list) list.push(chapter.id);
+        else grouped.set(sourceId, [chapter.id]);
+      }
+      const targets = [...grouped.entries()].map(([officialBookId, chapterIds]) => ({ officialBookId, chapterIds }));
+      await discardTomatoDownloadFiles(
+        task.outputBookId,
+        targets.length === 1 ? targets[0] : targets,
+      );
       await clearDownloadTask(task.outputBookId);
       openWhenDownloadCompletes.current.delete(task.outputBookId);
       removeDownloadTaskState(task.outputBookId);
@@ -211,6 +247,132 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       optionsRef.current.setError(`移除下载任务失败：${message(error)}`);
     }
   }, [removeDownloadTaskState]);
+
+  const switchTaskSource = useCallback(async (
+    task: DownloadTask,
+    params: {
+      newBookId: string;
+      newSourceName?: string;
+      keptCount: number;
+      remainingChapters: Array<{ id: string; title: string; accessible?: boolean }>;
+    },
+  ) => {
+    const current = downloadTasksRef.current.find((item) => item.outputBookId === task.outputBookId) ?? task;
+    if (current.status === 'running' || current.status === 'queued'
+      || pendingDownloadTasks.current.has(current.outputBookId)
+      || downloadControllers.current.has(current.outputBookId)) return false;
+    const safeKept = Math.max(0, Math.min(params.keptCount, current.chapters.length));
+    if (!params.remainingChapters.length) {
+      optionsRef.current.setError('新书源接续章节为空，请重新选择范围。');
+      return false;
+    }
+    const keptChapters = current.chapters.slice(0, safeKept).map((chapter) => ({
+      ...chapter,
+      sourceBookId: chapter.sourceBookId || current.officialBookId,
+      ...(chapter.sourceName || current.sourceName ? { sourceName: chapter.sourceName || current.sourceName } : {}),
+    }));
+    const newChapters = params.remainingChapters.map((chapter) => ({
+      ...chapter,
+      sourceBookId: params.newBookId,
+      ...(params.newSourceName ? { sourceName: params.newSourceName } : {}),
+    }));
+    const switches = [
+      ...(current.switchedSources ?? []),
+      {
+        fromBookId: current.officialBookId,
+        toBookId: params.newBookId,
+        atIndex: safeKept,
+        switchedAt: Date.now(),
+      },
+    ];
+    const queued: DownloadTask = {
+      ...current,
+      officialBookId: params.newBookId,
+      ...(params.newSourceName ? { sourceName: params.newSourceName } : {}),
+      chapters: [...keptChapters, ...newChapters],
+      status: 'queued',
+      lastError: '',
+      lastFailure: undefined,
+      completedCount: safeKept,
+      switchedSources: switches,
+    };
+    pendingDownloadTasks.current.set(current.outputBookId, queued);
+    try {
+      await persistDownloadTask(queued);
+      updateDownloadTasks((list) => [...list.filter((item) => item.outputBookId !== current.outputBookId), queued]);
+      optionsRef.current.setError('');
+      return true;
+    } catch (error) {
+      optionsRef.current.setError(`换源保存失败：${message(error)}`);
+      return false;
+    } finally {
+      pendingDownloadTasks.current.delete(current.outputBookId);
+      updateDownloadTasks((list) => [...list]);
+    }
+  }, [updateDownloadTasks]);
+
+  const savePartialDownloadTask = useCallback(async (task: DownloadTask) => {
+    if (downloadControllers.current.has(task.outputBookId)) return false;
+    const current = downloadTasksRef.current.find((item) => item.outputBookId === task.outputBookId) ?? task;
+    try {
+      optionsRef.current.setError('');
+      await savePartialDownloadBook({
+        title: current.title,
+        officialBookId: current.officialBookId,
+        chapters: current.chapters,
+        firstChapterNumber: current.firstChapterNumber,
+        localBookId: current.outputBookId,
+        onProgress: (progress) => setDownloadProgress((state) => ({ ...state, [current.outputBookId]: progress })),
+      });
+      await clearDownloadTask(current.outputBookId);
+      openWhenDownloadCompletes.current.delete(current.outputBookId);
+      removeDownloadTaskState(current.outputBookId);
+      await optionsRef.current.refresh();
+      return true;
+    } catch (error) {
+      optionsRef.current.setError(`保存已下载章节失败：${message(error)}`);
+      return false;
+    } finally {
+      setDownloadProgress((state) => {
+        const next = { ...state };
+        delete next[current.outputBookId];
+        return next;
+      });
+    }
+  }, [removeDownloadTaskState]);
+
+  const skipFailedChapterAndResume = useCallback(async (task: DownloadTask) => {
+    const current = downloadTasksRef.current.find((item) => item.outputBookId === task.outputBookId) ?? task;
+    if (!current.lastFailure
+      || current.status === 'running' || current.status === 'queued'
+      || pendingDownloadTasks.current.has(current.outputBookId)
+      || downloadControllers.current.has(current.outputBookId)) return;
+    const failedIndex = current.lastFailure.chapterIndex;
+    const nextChapters = current.chapters.map((chapter, index) => index === failedIndex
+      ? { ...chapter, skipped: true }
+      : chapter);
+    if (!nextChapters.some((chapter) => !chapter.skipped)) {
+      optionsRef.current.setError('没有其余可下载章节；你可以保存已下载部分或移除此任务。');
+      return;
+    }
+    const queued: DownloadTask = {
+      ...current,
+      chapters: nextChapters,
+      status: 'queued',
+      lastError: '',
+      lastFailure: undefined,
+    };
+    pendingDownloadTasks.current.set(current.outputBookId, queued);
+    try {
+      await persistDownloadTask(queued);
+      updateDownloadTasks((list) => [...list.filter((item) => item.outputBookId !== current.outputBookId), queued]);
+    } catch (error) {
+      optionsRef.current.setError(`无法跳过章节并继续：${message(error)}`);
+    } finally {
+      pendingDownloadTasks.current.delete(current.outputBookId);
+      updateDownloadTasks((list) => [...list]);
+    }
+  }, [updateDownloadTasks]);
 
   useEffect(() => {
     if (options.loading) return;
@@ -234,6 +396,9 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
     pauseDownloadTask,
     resumeDownloadTask,
     discardDownloadTask,
+    savePartialDownloadTask,
+    skipFailedChapterAndResume,
+    switchTaskSource,
   };
 }
 

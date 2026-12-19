@@ -6,7 +6,11 @@ const { test } = require('node:test');
 const ts = require('typescript');
 
 function loadSource(name, dependencies, globals = {}) {
-  dependencies = { './chapterCache': { cachedReaderChapter: async (_book, _chapter, _title, _signal, fetchChapter) => fetchChapter() }, ...dependencies };
+  dependencies = { './chapterCache': {
+    cachedReaderChapter: async (_book, _chapter, _title, _signal, fetchChapter) => fetchChapter(),
+    isChapterCached: async () => false,
+    deleteCachedChapters: async () => {},
+  }, ...dependencies };
   const source = fs.readFileSync(path.join(__dirname, '../src', name + '.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const result = { exports: {} };
@@ -319,4 +323,179 @@ test('resumable downloads reuse a stable file ID and reconcile promotion before 
   assert.equal(repeated.book.id, 'resume-id');
   assert.equal(f.saved.length, 1);
   assert.equal(f.requests.length, requestCount);
+});
+
+test('classifyDownloadError separates retryable and permanent failures', () => {
+  const f = fixture();
+  assert.equal(f.classifyDownloadError(new Error('书源请求超时，请重试')).retryable, true);
+  assert.equal(f.classifyDownloadError(new Error('书源请求超时，请重试')).kind, 'timeout');
+  assert.equal(f.classifyDownloadError(new Error('书源返回 HTTP 429')).kind, 'rate_limit');
+  assert.equal(f.classifyDownloadError(new Error('无法访问书源，请检查手机网络或更换书源')).kind, 'network');
+  assert.equal(f.classifyDownloadError(new Error('此章节需要登录或购买')).retryable, false);
+  assert.equal(f.classifyDownloadError(new Error('此章节需要登录或购买')).kind, 'vip');
+  assert.equal(f.classifyDownloadError(new Error('书源返回 HTTP 403')).kind, 'challenge');
+  assert.equal(f.classifyDownloadError(new Error('来源返回的章节正文为空或包含无效字符')).kind, 'encoding');
+  assert.equal(f.classifyDownloadError(new Error('书源返回 HTTP 404')).kind, 'missing');
+});
+
+test('savePartialDownloadBook saves the contiguous cached prefix and skips skipped chapters', async () => {
+  const cached = new Set(['11', '13']);
+  const deleted = [];
+  const f = fixture();
+  const download = loadSource('tomatoDownload', {
+    'expo-file-system': {
+      File: class File {
+        constructor(...parts) { this.uri = parts.map((part) => part.uri ?? part).join('/'); }
+        get exists() { return f.files.has(this.uri); }
+        get size() { return Buffer.byteLength(f.files.get(this.uri) ?? ''); }
+        create() { f.files.set(this.uri, ''); }
+        moveSync(dest) { f.files.set(dest.uri, f.files.get(this.uri)); f.files.delete(this.uri); this.uri = dest.uri; }
+        write(v) { f.files.set(this.uri, v); }
+        delete() { f.files.delete(this.uri); }
+        async text() { return f.files.get(this.uri); }
+      },
+      Directory: class Directory { constructor(...parts) { this.uri = parts.join('/'); } create() {} },
+      FileMode: { Append: 'wa', WriteOnly: 'w', ReadOnly: 'r' },
+      Paths: { document: 'documents' },
+    },
+    './chapterCache': {
+      isChapterCached: async (_bookId, chapterId) => cached.has(chapterId),
+      deleteCachedChapters: async (bookId, ids) => { deleted.push({ bookId, ids }); },
+      cachedReaderChapter: async (_b, _c, _t, _s, fetch) => fetch(),
+    },
+    './epub': f.epub,
+    './id': { createLocalId: () => 'partial-id' },
+    './libraryRepository': { loadBooks: async () => f.saved, persistBook: async (book) => { f.saved.push(book); }, saveTomatoUpdate: async () => {} },
+    './tomatoApi': { getReaderChapter: async (_bookId, id, title) => ({ title, text: '缓存正文 ' + id }) },
+  });
+
+  const savedResult = await download.savePartialDownloadBook({
+    title: '部分保存书',
+    officialBookId: 'alpha~book',
+    localBookId: 'partial-1',
+    firstChapterNumber: 1,
+    chapters: [
+      { id: '11', title: '第一章' },
+      { id: '12', title: '第二章', skipped: true },
+      { id: '13', title: '第三章' },
+      { id: '14', title: '第四章' },
+    ],
+  });
+  assert.equal(savedResult.savedCount, 2);
+  assert.equal(savedResult.book.chapterCount, 2);
+  assert.match(f.files.get(savedResult.book.uri), /缓存正文 11[\s\S]*缓存正文 13/);
+
+  await download.discardTomatoDownloadFiles('unsaved-id', { officialBookId: 'alpha~book', chapterIds: ['11', '12'] });
+  assert.deepEqual(deleted, [{ bookId: 'alpha~book', ids: ['11', '12'] }]);
+});
+
+test('downloadTomatoBook skips chapters marked skipped and throws DownloadChapterError with progress', async () => {
+  const f = fixture();
+  const calls = [];
+  const download = loadSource('tomatoDownload', {
+    'expo-file-system': {
+      File: class File {
+        constructor(...parts) { this.uri = parts.map((part) => part.uri ?? part).join('/'); }
+        get exists() { return f.files.has(this.uri); }
+        get size() { return Buffer.byteLength(f.files.get(this.uri) ?? ''); }
+        create() { f.files.set(this.uri, ''); }
+        moveSync(dest) { f.files.set(dest.uri, f.files.get(this.uri)); f.files.delete(this.uri); this.uri = dest.uri; }
+        write(v) { f.files.set(this.uri, v); }
+        delete() { f.files.delete(this.uri); }
+        async text() { return f.files.get(this.uri); }
+      },
+      Directory: class Directory { constructor(...parts) { this.uri = parts.join('/'); } create() {} },
+      FileMode: { Append: 'wa', WriteOnly: 'w', ReadOnly: 'r' },
+      Paths: { document: 'documents' },
+    },
+    './epub': f.epub,
+    './id': { createLocalId: () => 'skip-id' },
+    './libraryRepository': { loadBooks: async () => f.saved, persistBook: async (book) => { f.saved.push(book); }, saveTomatoUpdate: async () => {} },
+    './tomatoApi': {
+      getReaderChapter: async (_bookId, id, title) => {
+        calls.push(id);
+        if (id === '13') throw new Error('此章节需要登录或购买');
+        return { title, text: '正文 ' + id };
+      },
+    },
+  });
+
+  await assert.rejects(
+    download.downloadTomatoBook({
+      title: '测试跳过',
+      officialBookId: 'alpha~skip',
+      firstChapterNumber: 1,
+      chapters: [
+        { id: '11', title: '第一章' },
+        { id: '12', title: '第二章', skipped: true },
+        { id: '13', title: '第三章' },
+      ],
+      signal: new AbortController().signal,
+      onProgress() {},
+    }),
+    (error) => {
+      assert.equal(error.name, 'DownloadChapterError');
+      assert.equal(error.completedCount, 1);
+      assert.equal(error.failure.chapterIndex, 2);
+      assert.equal(error.failure.kind, 'vip');
+      assert.equal(error.failure.retryable, false);
+      return true;
+    },
+  );
+  assert.deepEqual(calls, ['11', '13']);
+});
+
+test('downloadTomatoBook fetches and saves multi-source chapters using each chapter sourceBookId', async () => {
+  const f = fixture();
+  const requests = [];
+  const savedMeta = [];
+  const download = loadSource('tomatoDownload', {
+    'expo-file-system': {
+      File: class File {
+        constructor(...parts) { this.uri = parts.map((part) => part.uri ?? part).join('/'); }
+        get exists() { return f.files.has(this.uri); }
+        get size() { return Buffer.byteLength(f.files.get(this.uri) ?? ''); }
+        create() { f.files.set(this.uri, ''); }
+        moveSync(dest) { f.files.set(dest.uri, f.files.get(this.uri)); f.files.delete(this.uri); this.uri = dest.uri; }
+        write(v) { f.files.set(this.uri, v); }
+        delete() { f.files.delete(this.uri); }
+        async text() { return f.files.get(this.uri); }
+      },
+      Directory: class Directory { constructor(...parts) { this.uri = parts.join('/'); } create() {} },
+      FileMode: { Append: 'wa', WriteOnly: 'w', ReadOnly: 'r' },
+      Paths: { document: 'documents' },
+    },
+    './epub': f.epub,
+    './id': { createLocalId: () => 'multi-id' },
+    './libraryRepository': {
+      loadBooks: async () => f.saved,
+      persistBook: async (book, chapters) => { f.saved.push(book); savedMeta.push(...chapters); },
+      saveTomatoUpdate: async () => {},
+    },
+    './tomatoApi': {
+      getReaderChapter: async (bookId, id, title) => {
+        requests.push({ bookId, id });
+        return { title, text: `${bookId}:${id}` };
+      },
+    },
+  });
+
+  const result = await download.downloadTomatoBook({
+    title: '多源书',
+    officialBookId: 'beta~book',
+    firstChapterNumber: 1,
+    chapters: [
+      { id: 'alpha~c1', title: '第一章', sourceBookId: 'alpha~book' },
+      { id: 'beta~c2', title: '第二章', sourceBookId: 'beta~book' },
+    ],
+    signal: new AbortController().signal,
+    onProgress() {},
+  });
+  assert.deepEqual(requests, [
+    { bookId: 'alpha~book', id: 'alpha~c1' },
+    { bookId: 'beta~book', id: 'beta~c2' },
+  ]);
+  assert.equal(savedMeta[0].sourceBookId, 'alpha~book');
+  assert.equal(savedMeta[1].sourceBookId, 'beta~book');
+  assert.match(f.files.get(result.book.uri), /alpha~book:alpha~c1[\s\S]*beta~book:beta~c2/);
 });

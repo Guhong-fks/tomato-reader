@@ -105,6 +105,54 @@ async function findCache(bookId: string, chapterId: string, parserRevision?: str
   throw new Error('章节缓存身份冲突过多，已停止探测');
 }
 
+export async function isChapterCached(
+  bookId: string,
+  chapterId: string,
+  parserRevision?: string,
+): Promise<boolean> {
+  validateIds(bookId, chapterId);
+  try {
+    const found = await findCache(bookId, chapterId, parserRevision);
+    return Boolean(found.chapter);
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteCachedChapter(bookId: string, chapterId: string): Promise<void> {
+  if (!validRemoteId(bookId) || !validRemoteId(chapterId)) return;
+  const directory = cacheDirectory();
+  const stem = hashIdentity(`${bookId}\u0000${chapterId}`);
+  for (let suffix = 0; suffix < MAX_COLLISION_PROBES; suffix += 1) {
+    const name = suffix === 0 ? `${stem}.json` : `${stem}-${suffix.toString(16)}.json`;
+    const file = new File(directory, name);
+    let exists: boolean;
+    try { exists = file.exists; } catch { return; }
+    if (!exists) return;
+    let raw: string;
+    try { raw = await file.text(); } catch { continue; }
+    try {
+      const record: unknown = JSON.parse(raw);
+      if (record && typeof record === 'object') {
+        const value = record as Record<string, unknown>;
+        if (value.bookId === bookId && value.chapterId === chapterId) {
+          file.delete();
+          return;
+        }
+      }
+    } catch {
+      try { file.delete(); } catch { /* Ignore cleanup error for corrupt entry. */ }
+      return;
+    }
+  }
+}
+
+export async function deleteCachedChapters(bookId: string, chapterIds: readonly string[]): Promise<void> {
+  for (const chapterId of chapterIds) {
+    await deleteCachedChapter(bookId, chapterId);
+  }
+}
+
 export async function cachedReaderChapter(
   bookId: string,
   chapterId: string,

@@ -16,7 +16,14 @@ import { tianyabooksSearch, tianyabooksCatalog, tianyabooksChapter, tianyabooksB
 import type { SourceSearchStatus } from './tomatoApi';
 export type { SourceSearchStatus } from './tomatoApi';
 
+const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
+const CATALOG_CACHE_MAX_ENTRIES = 32;
 const catalogCache = new Map<string, { expires: number; catalog: RemoteCatalog }>();
+
+export function invalidateBookCatalogCache(bookId?: string): void {
+  if (bookId === undefined) catalogCache.clear();
+  else catalogCache.delete(bookId);
+}
 
 function identity(ref: string): { site: string; raw: string } {
   const parsed = /^[0-9]{1,30}$/.test(ref) ? { site: 'tomato', raw: ref } : splitSourceRef(ref);
@@ -139,8 +146,8 @@ export async function nativeBookCatalog(bookId: string, signal?: AbortSignal): P
   if (cached && cached.expires > Date.now()) return cached.catalog;
   const catalog = await fetchCatalog(parsed.site, parsed.raw, signal);
   if (signal?.aborted) throw new Error('下载已取消');
-  if (catalogCache.size >= 20) catalogCache.delete(catalogCache.keys().next().value!);
-  catalogCache.set(bookId, { expires: Date.now() + 60000, catalog });
+  if (catalogCache.size >= CATALOG_CACHE_MAX_ENTRIES) catalogCache.delete(catalogCache.keys().next().value!);
+  catalogCache.set(bookId, { expires: Date.now() + CATALOG_CACHE_TTL_MS, catalog });
   return catalog;
 }
 

@@ -212,6 +212,28 @@ test('EPUB retains image-only covers and renders local illustrations in text ord
   });
 });
 
+test('EPUB skips mid-book tiny spacer-only split pages instead of creating blank chapters', async () => {
+  const harness = loadEpub();
+  const book = opf.replace('</manifest>', '<item id="spacer" href="spacer.xhtml" media-type="application/xhtml+xml"/></manifest>')
+    .replace('<itemref idref="first"/>', '<itemref idref="spacer"/><itemref idref="first"/>');
+  const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=', 'base64');
+  const bytes = zip([
+    { name: 'META-INF/container.xml', content: container },
+    { name: 'OPS/book.opf', content: book },
+    { name: 'OPS/chapter2.xhtml', content: chapterTwo },
+    { name: 'OPS/spacer.xhtml', content: '<html><body><div><img src="art/spacer.png" alt="0"/></div></body></html>' },
+    { name: 'OPS/chapter1.xhtml', content: chapterOne },
+    { name: 'OPS/art/spacer.png', content: tinyPng },
+  ]);
+  await harness.withBytes(bytes, async (file) => {
+    const index = await harness.api.buildEpubReaderIndex(file, 'fallback.epub');
+    assert.deepEqual(Array.from(index.chapters, ({ path, sourceIndex }) => [path, sourceIndex]), [
+      ['OPS/chapter2.xhtml', 0],
+      ['OPS/chapter1.xhtml', 2],
+    ]);
+  });
+});
+
 test('indexed EPUB rejects a chapter with a bad CRC', async () => {
   const harness = loadEpub();
   // Point the second spine item at the deliberately corrupted entry.

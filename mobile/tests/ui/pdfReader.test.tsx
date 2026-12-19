@@ -113,6 +113,9 @@ describe('PDF Shelf & Reader', () => {
         onPauseDownloadTask={jest.fn(async () => {})}
         onResumeDownloadTask={jest.fn(async () => {})}
         onDiscardDownloadTask={jest.fn(async () => {})}
+        onSavePartialDownloadTask={jest.fn(async () => true)}
+        onSkipFailedChapter={jest.fn(async () => {})}
+        onSwitchTaskSource={jest.fn(async () => true)}
       />,
     );
 

@@ -1,5 +1,6 @@
 export const GITHUB_RELEASES_URL = 'https://github.com/Guhong-fks/tomato-reader/releases';
-export const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/Guhong-fks/tomato-reader/releases/latest';
+export const GITHUB_RELEASES_API = 'https://api.github.com/repos/Guhong-fks/tomato-reader/releases?per_page=20';
+export const GITHUB_LATEST_RELEASE_API = GITHUB_RELEASES_API;
 
 export type AppRelease = {
   tag: string;
@@ -9,6 +10,14 @@ export type AppRelease = {
   publishedAt: string;
   downloadUrl: string;
   assetSize: number;
+  prerelease: boolean;
+};
+
+type ParsedVersion = {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
 };
 
 type GitHubReleasePayload = {
@@ -27,35 +36,90 @@ type GitHubReleaseAsset = {
   size?: unknown;
 };
 
-export function parseStableVersion(value: string): [number, number, number] | null {
-  const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(value.trim());
+export function parseVersion(value: string): ParsedVersion | null {
+  const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/.exec(value.trim());
   if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
+  const prerelease = match[4]
+    ? match[4].split('.').filter((part) => part.length > 0)
+    : [];
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease,
+  };
 }
 
-export function compareVersions(left: string, right: string): number | null {
-  const leftParts = parseStableVersion(left);
-  const rightParts = parseStableVersion(right);
-  if (!leftParts || !rightParts) return null;
-  for (let index = 0; index < leftParts.length; index += 1) {
-    if (leftParts[index] !== rightParts[index]) return leftParts[index] > rightParts[index] ? 1 : -1;
+export function parseStableVersion(value: string): [number, number, number] | null {
+  const parsed = parseVersion(value);
+  if (!parsed || parsed.prerelease.length > 0) return null;
+  return [parsed.major, parsed.minor, parsed.patch];
+}
+
+function comparePrerelease(left: string[], right: string[]): number {
+  if (left.length === 0 && right.length === 0) return 0;
+  if (left.length === 0) return 1;
+  if (right.length === 0) return -1;
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = left[index];
+    const b = right[index];
+    if (a === undefined) return -1;
+    if (b === undefined) return 1;
+    const aNum = /^\d+$/.test(a);
+    const bNum = /^\d+$/.test(b);
+    if (aNum && bNum) {
+      const diff = Number(a) - Number(b);
+      if (diff !== 0) return diff > 0 ? 1 : -1;
+    } else if (aNum !== bNum) {
+      return aNum ? -1 : 1;
+    } else if (a !== b) {
+      return a > b ? 1 : -1;
+    }
   }
   return 0;
 }
 
+export function compareVersions(left: string, right: string): number | null {
+  const leftParts = parseVersion(left);
+  const rightParts = parseVersion(right);
+  if (!leftParts || !rightParts) return null;
+  if (leftParts.major !== rightParts.major) return leftParts.major > rightParts.major ? 1 : -1;
+  if (leftParts.minor !== rightParts.minor) return leftParts.minor > rightParts.minor ? 1 : -1;
+  if (leftParts.patch !== rightParts.patch) return leftParts.patch > rightParts.patch ? 1 : -1;
+  return comparePrerelease(leftParts.prerelease, rightParts.prerelease);
+}
+
+function pickApkAsset(assets: GitHubReleaseAsset[], tag: string, version: string): GitHubReleaseAsset | undefined {
+  const apkAssets = assets.filter(
+    (item) => typeof item?.name === 'string' && item.name.toLowerCase().endsWith('.apk'),
+  );
+  if (!apkAssets.length) return undefined;
+  return (
+    apkAssets.find((item) => item.name === `TomatoReader-${tag}.apk`)
+    ?? apkAssets.find((item) => item.name === `TomatoReader-v${version}.apk`)
+    ?? apkAssets[0]
+  );
+}
+
 export function parseLatestRelease(payload: unknown): AppRelease | null {
-  if (!payload || typeof payload !== 'object') throw new Error('GitHub Release 响应格式无效');
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('GitHub Release 响应格式无效');
+  }
   const release = payload as GitHubReleasePayload;
-  if (release.draft === true || release.prerelease === true) return null;
-  const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
-  const parts = parseStableVersion(tag);
-  if (!parts) throw new Error('最新 Release 的版本号不是稳定版格式（v主版本.次版本.修订号）');
-  const version = parts.join('.');
+  if (release.draft === true) return null;
+  const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : '';
+  const parts = parseVersion(tag);
+  if (!parts) throw new Error('最新 Release 的版本号格式无效（需为 v主版本.次版本.修订号）');
+  const baseVersion = `${parts.major}.${parts.minor}.${parts.patch}`;
+  const version = parts.prerelease.length > 0
+    ? `${baseVersion}-${parts.prerelease.join('.')}`
+    : baseVersion;
   const assets = Array.isArray(release.assets) ? release.assets as GitHubReleaseAsset[] : [];
-  const asset = assets.find((item) => item.name === `TomatoReader-v${version}.apk`);
-  if (!asset) throw new Error(`GitHub Release v${version} 未附带 TomatoReader-v${version}.apk`);
+  const asset = pickApkAsset(assets, tag, version);
+  if (!asset) throw new Error(`GitHub Release ${tag || `v${version}`} 未附带 .apk 安装包`);
   const downloadUrl = typeof asset.browser_download_url === 'string' ? asset.browser_download_url : '';
-  if (!downloadUrl.startsWith(`${GITHUB_RELEASES_URL}/download/v${version}/`)) {
+  if (!downloadUrl.startsWith(`${GITHUB_RELEASES_URL}/download/`)) {
     throw new Error('APK 下载地址不属于本项目的 GitHub Releases');
   }
   const assetSize = typeof asset.size === 'number' && Number.isFinite(asset.size) ? asset.size : 0;
@@ -68,11 +132,38 @@ export function parseLatestRelease(payload: unknown): AppRelease | null {
     publishedAt: typeof release.published_at === 'string' ? release.published_at : '',
     downloadUrl,
     assetSize,
+    prerelease: release.prerelease === true || parts.prerelease.length > 0,
   };
 }
 
+export function selectLatestRelease(payload: unknown): AppRelease | null {
+  if (!Array.isArray(payload)) {
+    return parseLatestRelease(payload);
+  }
+  const candidates: AppRelease[] = [];
+  let firstError: unknown = null;
+  for (const entry of payload) {
+    try {
+      const parsed = parseLatestRelease(entry);
+      if (parsed) candidates.push(parsed);
+    } catch (error) {
+      firstError ??= error;
+    }
+  }
+  if (candidates.length === 0) {
+    if (payload.length > 0 && firstError) throw firstError;
+    return null;
+  }
+  candidates.sort((left, right) => {
+    const cmp = compareVersions(right.version, left.version);
+    if (cmp !== null && cmp !== 0) return cmp;
+    return right.publishedAt.localeCompare(left.publishedAt);
+  });
+  return candidates[0];
+}
+
 export async function fetchLatestRelease(fetcher: typeof fetch = fetch): Promise<AppRelease | null> {
-  const response = await fetcher(GITHUB_LATEST_RELEASE_API, {
+  const response = await fetcher(GITHUB_RELEASES_API, {
     headers: {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
@@ -85,7 +176,7 @@ export async function fetchLatestRelease(fetcher: typeof fetch = fetch): Promise
     }
     throw new Error(`GitHub 更新检查失败（HTTP ${response.status}）`);
   }
-  return parseLatestRelease(await response.json());
+  return selectLatestRelease(await response.json());
 }
 
 export function isNewerRelease(release: AppRelease, currentVersion: string): boolean {

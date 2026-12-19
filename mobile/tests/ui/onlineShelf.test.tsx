@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ComponentProps } from 'react';
+import { Alert } from 'react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
@@ -67,6 +68,9 @@ function shelfProps(overrides: Partial<ShelfProps> = {}): ShelfProps {
     onPauseDownloadTask: jest.fn(async () => {}),
     onResumeDownloadTask: jest.fn(async () => {}),
     onDiscardDownloadTask: jest.fn(async () => {}),
+    onSavePartialDownloadTask: jest.fn(async () => true),
+    onSkipFailedChapter: jest.fn(async () => {}),
+    onSwitchTaskSource: jest.fn(async () => true),
     ...overrides,
   };
 }
@@ -100,11 +104,64 @@ describe('ShelfScreen', () => {
       expect(screen.getByRole('button', { name: `移除《${task.title}》下载任务` })).toBeTruthy();
     }
 
-    await fireEvent.press(screen.getByRole('button', { name: '继续《第二本待下载》下载' }));
-    await fireEvent.press(screen.getByRole('button', { name: '移除《第三本待下载》下载任务' }));
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await fireEvent.press(screen.getByRole('button', { name: '继续《第二本待下载》下载' }));
+      await fireEvent.press(screen.getByRole('button', { name: '移除《第三本待下载》下载任务' }));
 
-    expect(props.onResumeDownloadTask).toHaveBeenCalledWith(tasks[1], true);
-    expect(props.onDiscardDownloadTask).toHaveBeenCalledWith(tasks[2]);
+      expect(props.onResumeDownloadTask).toHaveBeenCalledWith(tasks[1], true);
+      expect(alertSpy).toHaveBeenCalledWith(
+        '移除下载任务？',
+        expect.stringContaining('清理已缓存'),
+        expect.any(Array),
+      );
+      const buttons = alertSpy.mock.calls[0][2] as Array<{ text?: string; onPress?: () => void }>;
+      buttons.find((button) => button.text === '移除并清理缓存')?.onPress?.();
+      expect(props.onDiscardDownloadTask).toHaveBeenCalledWith(tasks[2]);
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  test('renders partial save and skip actions for paused failed download tasks', async () => {
+    const failedTask: DownloadTask = {
+      ...downloadTask('task-partial', '部分已下书'),
+      chapters: [
+        { id: 'alpha~c1', title: '第一章' },
+        { id: 'alpha~c2', title: '第二章' },
+      ],
+      completedCount: 1,
+      lastError: '此章节需要登录或购买',
+      lastFailure: {
+        chapterIndex: 1,
+        chapterTitle: '第二章',
+        kind: 'vip',
+        message: '此章节需要登录或购买',
+        retryable: false,
+        at: 1,
+      },
+    };
+    const props = shelfProps({ downloadTasks: [failedTask] });
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await render(<ShelfScreen {...props} />);
+      expect(screen.getByText(/第 2 章失败：此章节需要登录或购买/)).toBeTruthy();
+
+      await fireEvent.press(screen.getByRole('button', { name: '跳过《部分已下书》失败章节并继续' }));
+      expect(props.onSkipFailedChapter).toHaveBeenCalledWith(failedTask);
+
+      await fireEvent.press(screen.getByRole('button', { name: '保存《部分已下书》已下载章节' }));
+      expect(alertSpy).toHaveBeenCalledWith(
+        '保存已下载章节？',
+        expect.stringContaining('移除此下载任务'),
+        expect.any(Array),
+      );
+      const buttons = alertSpy.mock.calls[0][2] as Array<{ text?: string; onPress?: () => void }>;
+      buttons.find((button) => button.text === '保存并移除任务')?.onPress?.();
+      expect(props.onSavePartialDownloadTask).toHaveBeenCalledWith(failedTask);
+    } finally {
+      alertSpy.mockRestore();
+    }
   });
 
   test('labels online books and omits local update controls', async () => {

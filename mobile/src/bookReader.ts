@@ -17,7 +17,7 @@ type ChapterLocator = TextLocator | ({ kind: 'epub' } & EpubChapterLocator);
 type IndexedChapter = { title: string; locator: ChapterLocator };
 type TextEpubFormat = 'txt' | 'epub';
 type CachedBookIndex = {
-  version: 2 | 5;
+  version: 2 | 6;
   format: TextEpubFormat;
   title: string;
   fileSize: number;
@@ -51,7 +51,7 @@ export type BookReaderChapter = Chapter & {
   textDone?: boolean;
 };
 
-const INDEX_VERSION = { txt: 2, epub: 5 } as const;
+const INDEX_VERSION = { txt: 2, epub: 6 } as const;
 const STREAM_WINDOW_BYTES = 128 * 1024;
 const STREAM_LOOKAHEAD_BYTES = 16 * 1024;
 

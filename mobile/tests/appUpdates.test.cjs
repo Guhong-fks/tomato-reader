@@ -47,23 +47,51 @@ test('rejects an APK hosted outside this repository release', () => {
   assert.throws(() => updates.parseLatestRelease(payload), /不属于本项目/);
 });
 
-test('rejects a release with a missing or mismatched APK asset', () => {
+test('rejects a release without an APK asset', () => {
   const payload = releasePayload();
-  payload.assets[0].name = 'another-app.apk';
+  payload.assets[0].name = 'another-app.zip';
   assert.throws(() => updates.parseLatestRelease(payload), /未附带/);
+  assert.throws(() => updates.parseLatestRelease({ ...payload, assets: [] }), /未附带/);
 });
 
-test('compares stable versions and ignores malformed values', () => {
+test('compares stable and preview versions and ignores malformed values', () => {
   assert.equal(updates.compareVersions('1.10.0', '1.9.9'), 1);
   assert.equal(updates.compareVersions('v1.2.3', '1.2.3'), 0);
   assert.equal(updates.compareVersions('1.2.3', '1.2.4'), -1);
+  assert.equal(updates.compareVersions('1.0.3-preview.2', '1.0.3-preview.1'), 1);
+  assert.equal(updates.compareVersions('1.0.3', '1.0.3-preview.1'), 1);
+  assert.equal(updates.compareVersions('1.0.3-preview.1', '1.0.2'), 1);
   assert.equal(updates.compareVersions('1.2', '1.2.0'), null);
   assert.equal(updates.isNewerRelease(updates.parseLatestRelease(releasePayload()), '1.2.2'), true);
 });
 
-test('returns no stable release for drafts and prereleases', () => {
-  assert.equal(updates.parseLatestRelease({ ...releasePayload(), prerelease: true }), null);
+test('accepts preview prereleases and ignores drafts', () => {
+  const preview = updates.parseLatestRelease({ ...releasePayload('v1.2.3-preview.1'), prerelease: true });
+  assert.equal(preview.version, '1.2.3-preview.1');
+  assert.equal(preview.prerelease, true);
   assert.equal(updates.parseLatestRelease({ ...releasePayload(), draft: true }), null);
+});
+
+test('selects the newest preview or stable release with an apk asset from the GitHub releases list', async () => {
+  const olderStable = releasePayload('v1.0.2');
+  const newerPreview = {
+    ...releasePayload('v1.0.3-preview.1'),
+    prerelease: true,
+    assets: [{
+      name: 'tomato-reader_v1.0.3.apk',
+      browser_download_url: 'https://github.com/Guhong-fks/tomato-reader/releases/download/v1.0.3-preview.1/tomato-reader_v1.0.3.apk',
+      size: 2048,
+    }],
+  };
+  const draft = { ...releasePayload('v9.9.9'), draft: true };
+  const release = await updates.fetchLatestRelease(async () => ({
+    status: 200,
+    ok: true,
+    json: async () => [draft, olderStable, newerPreview],
+  }));
+  assert.equal(release.version, '1.0.3-preview.1');
+  assert.equal(release.prerelease, true);
+  assert.equal(updates.isNewerRelease(release, '1.0.2'), true);
 });
 
 test('GitHub latest endpoint maps no-release, rate-limit, and server responses', async () => {

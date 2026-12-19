@@ -408,10 +408,14 @@ export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: str
       const htmlTitle = extractTitle(html);
       const text = extractChapterText(html, htmlTitle || fallbackTitle);
       const images = chapterImageEntries(html, path, byPath);
-      const title = ncxTitles.get(path) || usableChapterTitle(htmlTitle) || (!text && images.length && sourceIndex === 0 ? '封面' : fallbackTitle);
+      const ncxTitle = ncxTitles.get(path);
+      const isTinySpacerOnly = !text && images.length > 0 && sourceIndex > 0 && !ncxTitle
+        && images.every((image) => image.uncompressedSize < 1024);
+      const effectiveImages = isTinySpacerOnly ? [] : images;
+      const title = ncxTitle || usableChapterTitle(htmlTitle) || (!text && effectiveImages.length && sourceIndex === 0 ? '封面' : fallbackTitle);
       // Keep the legacy chapter number for progress, even when the text reader skips this page.
       const chapterSourceIndex = sourceIndex++;
-      if (text || images.length) chapters.push({ ...entry, title, path, images, sourceIndex: chapterSourceIndex });
+      if (text || effectiveImages.length) chapters.push({ ...entry, title, path, images: effectiveImages, sourceIndex: chapterSourceIndex });
       if (sourceIndex % 8 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     if (!chapters.length) throw new Error('EPUB 中没有可阅读的正文章节');

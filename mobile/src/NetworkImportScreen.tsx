@@ -59,6 +59,7 @@ type NetworkImportScreenProps = {
   onEnqueueDownloadTask(task: {
     title: string;
     officialBookId: string;
+    sourceName?: string;
     chapters: RemoteChapter[];
     firstChapterNumber: number;
   }): Promise<boolean>;
@@ -308,6 +309,7 @@ export default function NetworkImportScreen({
     await onEnqueueDownloadTask({
       title: selectedRemote.title,
       officialBookId: selectedRemote.id,
+      ...(selectedRemote.sourceName ? { sourceName: selectedRemote.sourceName } : {}),
       chapters: selectedChapters,
       firstChapterNumber: rangeStart,
     });
@@ -321,6 +323,9 @@ export default function NetworkImportScreen({
   const chapterRangeCount = chapterRangeValid ? parsedRangeEnd - parsedRangeStart + 1 : 0;
   const selectedDownloadTask = selectedRemote
     ? downloadTasks.find((task) => task.officialBookId === selectedRemote.id)
+    : undefined;
+  const duplicateOtherSourceTask = selectedRemote && !selectedDownloadTask
+    ? downloadTasks.find((task) => normalizeTitle(task.title) === normalizeTitle(selectedRemote.title))
     : undefined;
   const selectedDownloadTaskActive = selectedDownloadTask
     ? isTaskActive(selectedDownloadTask.outputBookId)
@@ -472,6 +477,11 @@ export default function NetworkImportScreen({
                         || (selectedDownloadTask.status === 'queued' ? '任务正在排队，空出下载位后会自动开始。' : '')}
                     </Text>
                   ) : null}
+                  {duplicateOtherSourceTask ? (
+                    <Text style={styles.searchIntroCaption}>
+                      书架已有《{duplicateOtherSourceTask.title}》的其他来源下载任务，可返回书架点击“换源”或“继续”。
+                    </Text>
+                  ) : null}
                   {networkError || remoteError ? <Text style={styles.error}>{remoteError || networkError}</Text> : null}
                   {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 12 }} /> : null}
                 </>
@@ -505,6 +515,10 @@ export default function NetworkImportScreen({
       <WebNovelBrowser visible={showWebBrowser} query={browserQuery} onClose={closeWebBrowser} onInspect={chooseWebResource} />
     </>
   );
+}
+
+function normalizeTitle(value: string): string {
+  return value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}_]+/gu, '');
 }
 
 function message(error: unknown): string {

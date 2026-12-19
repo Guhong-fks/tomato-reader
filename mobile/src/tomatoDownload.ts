@@ -2,21 +2,127 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { strFromU8, strToU8 } from 'fflate';
 
 import { type Chapter } from './epub';
+import { deleteCachedChapters, isChapterCached } from './chapterCache';
 import { createTxtMarkerScanner } from './txtMetadata';
 import { createLocalId } from './id';
-import { loadBooks, persistBook, saveTomatoUpdate, type Book, type SavedTomatoChapter } from './libraryRepository';
+import {
+  loadBooks,
+  persistBook,
+  saveTomatoUpdate,
+  type Book,
+  type DownloadTaskChapter,
+  type DownloadTaskFailure,
+  type DownloadTaskFailureKind,
+  type SavedTomatoChapter,
+} from './libraryRepository';
 import { getReaderChapter, type RemoteChapter } from './tomatoApi';
 
 const COPY_CHUNK_BYTES = 256 * 1024;
+const CHAPTER_RETRY_DELAYS_MS = [1000, 3000];
+
+export function classifyDownloadError(error: unknown): { kind: DownloadTaskFailureKind; retryable: boolean; message: string } {
+  const detail = error instanceof Error ? error.message : String(error);
+  if (/需要登录|购买|订阅|VIP/i.test(detail)) {
+    return { kind: 'vip', retryable: false, message: detail };
+  }
+  if (/验证|challenge|Cloudflare|HTTP 403/i.test(detail)) {
+    return { kind: 'challenge', retryable: false, message: detail };
+  }
+  if (/无效字符|损坏|编码|GBK|正文为空/i.test(detail)) {
+    return { kind: 'encoding', retryable: false, message: detail };
+  }
+  if (/HTTP 404|不属于此小说|不存在|已下线|未找到/i.test(detail)) {
+    return { kind: 'missing', retryable: false, message: detail };
+  }
+  if (/HTTP 429|限流|too many requests/i.test(detail)) {
+    return { kind: 'rate_limit', retryable: true, message: detail };
+  }
+  if (/超时|timeout/i.test(detail)) {
+    return { kind: 'timeout', retryable: true, message: detail };
+  }
+  if (/无法访问|网络|HTTP 5\d\d|fetch failed|network request failed/i.test(detail)) {
+    return { kind: 'network', retryable: true, message: detail };
+  }
+  return { kind: 'unknown', retryable: false, message: detail };
+}
+
+export class DownloadChapterError extends Error {
+  readonly failure: DownloadTaskFailure;
+  readonly completedCount: number;
+
+  constructor(failure: DownloadTaskFailure, completedCount: number) {
+    super(failure.message);
+    this.name = 'DownloadChapterError';
+    this.failure = failure;
+    this.completedCount = completedCount;
+  }
+}
+
+export type DownloadTaskProgressInfo = {
+  completedCount: number;
+  contiguousCount: number;
+  cachedIndices: boolean[];
+};
+
+export async function inspectDownloadTaskProgress(task: {
+  officialBookId: string;
+  chapters: readonly DownloadTaskChapter[];
+}): Promise<DownloadTaskProgressInfo> {
+  const cachedIndices: boolean[] = [];
+  let completedCount = 0;
+  let contiguousCount = 0;
+  let contiguousOpen = true;
+  for (const chapter of task.chapters) {
+    if (chapter.skipped) {
+      cachedIndices.push(false);
+      continue;
+    }
+    const chapterBookId = chapter.sourceBookId || task.officialBookId;
+    const parserRevision = chapterBookId.startsWith('web~') ? 'web-complete-body-v3' : undefined;
+    const cached = await isChapterCached(chapterBookId, chapter.id, parserRevision);
+    cachedIndices.push(cached);
+    if (cached) {
+      completedCount += 1;
+      if (contiguousOpen) contiguousCount += 1;
+    } else {
+      contiguousOpen = false;
+    }
+  }
+  return { completedCount, contiguousCount, cachedIndices };
+}
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new Error('下载已取消'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      reject(new Error('下载已取消'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export type DownloadProgressDetail = {
+  completedCount: number;
+  totalCount: number;
+  currentIndex: number;
+  message: string;
+};
 
 type DownloadTomatoBookOptions = {
   title: string;
   officialBookId: string;
-  chapters: RemoteChapter[];
+  chapters: DownloadTaskChapter[];
   firstChapterNumber: number;
   localBookId?: string;
   signal: AbortSignal;
   onProgress: (progress: string) => void;
+  onProgressDetail?: (detail: DownloadProgressDetail) => void;
 };
 
 function chapterMarker(title: string): string {
@@ -89,12 +195,16 @@ function countExportChapterMarkers(bytes: Uint8Array): number {
 }
 
 export async function downloadTomatoBook(options: DownloadTomatoBookOptions): Promise<{ book: Book }> {
-  const { title, officialBookId, chapters: selectedChapters, firstChapterNumber, signal, onProgress } = options;
+  const { title, officialBookId, chapters: selectedChapters, firstChapterNumber, signal, onProgress, onProgressDetail } = options;
   let savedFile: File | undefined;
   let savedToShelf = false;
 
   try {
-    if (selectedChapters.some((chapter) => chapter.accessible === false)) {
+    const activeChapters = selectedChapters.filter((chapter) => !chapter.skipped);
+    if (!activeChapters.length) {
+      throw new Error('没有可下载的章节，请调整范围或移除此任务');
+    }
+    if (activeChapters.some((chapter) => chapter.accessible === false)) {
       throw new Error('所选范围包含需要登录或购买的章节，请调整范围或更换书源');
     }
     const existingBooks = await loadBooks();
@@ -115,15 +225,63 @@ export async function downloadTomatoBook(options: DownloadTomatoBookOptions): Pr
     savedFile = temporary;
     temporary.create({ overwrite: true, intermediates: true });
     const handle = await openWriter(temporary, true);
+    const savedChapterMeta: SavedTomatoChapter[] = [];
+    let completedCount = 0;
+    const totalCount = activeChapters.length;
     try {
       writeText(handle, '=== TOMATO_BOOK_EXPORT_V1 ===\n\n');
       for (let index = 0; index < selectedChapters.length; index += 1) {
         if (signal.aborted) throw new Error('下载已取消');
         const item = selectedChapters[index];
-        onProgress(`下载器正在获取第 ${firstChapterNumber + index} 章（${index + 1}/${selectedChapters.length}）：${item.title}`);
-        const chapter = await getReaderChapter(officialBookId, item.id, item.title, signal);
+        if (item.skipped) continue;
+        const progressText = `下载器正在获取第 ${firstChapterNumber + index} 章（${completedCount + 1}/${totalCount}）：${item.title}`;
+        onProgress(progressText);
+        onProgressDetail?.({ completedCount, totalCount, currentIndex: index, message: progressText });
+
+        const chapterBookId = item.sourceBookId || officialBookId;
+        let chapter: Chapter | undefined;
+        let lastError: unknown;
+        for (let retry = 0; retry <= CHAPTER_RETRY_DELAYS_MS.length; retry += 1) {
+          if (signal.aborted) throw new Error('下载已取消');
+          try {
+            chapter = await getReaderChapter(chapterBookId, item.id, item.title, signal);
+            break;
+          } catch (error) {
+            if (signal.aborted) throw new Error('下载已取消');
+            lastError = error;
+            const classified = classifyDownloadError(error);
+            if (!classified.retryable || retry >= CHAPTER_RETRY_DELAYS_MS.length) {
+              throw new DownloadChapterError({
+                chapterIndex: index,
+                chapterTitle: item.title,
+                kind: classified.kind,
+                message: classified.message,
+                retryable: classified.retryable,
+                at: Date.now(),
+              }, completedCount);
+            }
+            const retryText = `第 ${firstChapterNumber + index} 章暂未成功，正在重试（${retry + 1}/${CHAPTER_RETRY_DELAYS_MS.length}）：${item.title}`;
+            onProgress(retryText);
+            onProgressDetail?.({ completedCount, totalCount, currentIndex: index, message: retryText });
+            await sleepWithAbort(CHAPTER_RETRY_DELAYS_MS[retry], signal);
+          }
+        }
+        if (!chapter) throw lastError ?? new Error('章节获取失败');
         if (signal.aborted) throw new Error('下载已取消');
-        writeText(handle, `${index ? '\n\n' : ''}${chapterMarker(chapter.title)}${chapter.text}`);
+        writeText(handle, `${savedChapterMeta.length ? '\n\n' : ''}${chapterMarker(chapter.title)}${chapter.text}`);
+        savedChapterMeta.push({
+          id: item.id,
+          title: item.title,
+          order: firstChapterNumber + index - 1,
+          sourceBookId: chapterBookId,
+        });
+        completedCount += 1;
+        onProgressDetail?.({
+          completedCount,
+          totalCount,
+          currentIndex: index,
+          message: `已完成 ${completedCount}/${totalCount} 章：${item.title}`,
+        });
       }
     } finally {
       handle.close();
@@ -137,12 +295,10 @@ export async function downloadTomatoBook(options: DownloadTomatoBookOptions): Pr
 
     const book: Book = {
       id, title, sourceTitle: title, uri: stored.uri, format: 'txt', createdAt: Date.now(),
-      chapterCount: selectedChapters.length,
+      chapterCount: savedChapterMeta.length,
       officialBookId,
     };
-    await persistBook(book, selectedChapters.map((chapter, index) => ({
-      id: chapter.id, title: chapter.title, order: firstChapterNumber + index - 1,
-    })));
+    await persistBook(book, savedChapterMeta);
     savedToShelf = true;
     return { book };
   } catch (error) {
@@ -151,7 +307,94 @@ export async function downloadTomatoBook(options: DownloadTomatoBookOptions): Pr
   }
 }
 
-export async function discardTomatoDownloadFiles(localBookId: string): Promise<void> {
+export type SavePartialDownloadOptions = {
+  title: string;
+  officialBookId: string;
+  chapters: DownloadTaskChapter[];
+  firstChapterNumber: number;
+  localBookId: string;
+  onProgress?: (progress: string) => void;
+};
+
+/** Saves the contiguous cached prefix of a paused download task to the shelf. */
+export async function savePartialDownloadBook(
+  options: SavePartialDownloadOptions,
+): Promise<{ book: Book; savedCount: number }> {
+  const { title, officialBookId, chapters, firstChapterNumber, localBookId, onProgress } = options;
+  if (!/^[a-z0-9_-]{1,128}$/i.test(localBookId)) throw new Error('本地下载任务 ID 无效');
+  const existingBooks = await loadBooks();
+  const committed = existingBooks.find((book) => book.id === localBookId);
+  if (committed) {
+    if (committed.officialBookId !== officialBookId) throw new Error('下载任务与书架记录不匹配');
+    return { book: committed, savedCount: committed.chapterCount };
+  }
+  const progress = await inspectDownloadTaskProgress({ officialBookId, chapters });
+  const prefixItems: Array<{ item: DownloadTaskChapter; index: number }> = [];
+  for (let index = 0; index < chapters.length; index += 1) {
+    const item = chapters[index];
+    if (item.skipped) continue;
+    if (!progress.cachedIndices[index]) break;
+    prefixItems.push({ item, index });
+  }
+  if (!prefixItems.length) {
+    throw new Error('还没有可保存的已下载章节');
+  }
+  const directory = new Directory(Paths.document, 'books');
+  directory.create({ idempotent: true, intermediates: true });
+  const stored = new File(directory, `${localBookId}.txt`);
+  const temporary = new File(`${stored.uri}.download-tmp`);
+  let savedFile: File | undefined = temporary;
+  let savedToShelf = false;
+  try {
+    temporary.create({ overwrite: true, intermediates: true });
+    const handle = await openWriter(temporary, true);
+    const savedChapterMeta: SavedTomatoChapter[] = [];
+    try {
+      writeText(handle, '=== TOMATO_BOOK_EXPORT_V1 ===\n\n');
+      for (let i = 0; i < prefixItems.length; i += 1) {
+        const { item, index } = prefixItems[i];
+        const chapterBookId = item.sourceBookId || officialBookId;
+        onProgress?.(`正在保存第 ${i + 1}/${prefixItems.length} 章：${item.title}`);
+        const chapter = await getReaderChapter(chapterBookId, item.id, item.title);
+        writeText(handle, `${savedChapterMeta.length ? '\n\n' : ''}${chapterMarker(chapter.title)}${chapter.text}`);
+        savedChapterMeta.push({
+          id: item.id,
+          title: item.title,
+          order: firstChapterNumber + index - 1,
+          sourceBookId: chapterBookId,
+        });
+      }
+    } finally {
+      handle.close();
+    }
+    if (stored.exists) stored.delete();
+    temporary.moveSync(stored);
+    savedFile = stored;
+    const book: Book = {
+      id: localBookId,
+      title,
+      sourceTitle: title,
+      uri: stored.uri,
+      format: 'txt',
+      createdAt: Date.now(),
+      chapterCount: savedChapterMeta.length,
+      officialBookId,
+    };
+    await persistBook(book, savedChapterMeta);
+    savedToShelf = true;
+    return { book, savedCount: savedChapterMeta.length };
+  } catch (error) {
+    if (!savedToShelf && savedFile?.exists) savedFile.delete();
+    throw error;
+  }
+}
+
+export type DownloadCacheTarget = { officialBookId: string; chapterIds: readonly string[] };
+
+export async function discardTomatoDownloadFiles(
+  localBookId: string,
+  cacheTarget?: DownloadCacheTarget | readonly DownloadCacheTarget[],
+): Promise<void> {
   if (!/^[a-z0-9_-]{1,128}$/i.test(localBookId)) throw new Error('本地下载任务 ID 无效');
   if ((await loadBooks()).some((book) => book.id === localBookId)) return;
   const directory = new Directory(Paths.document, 'books');
@@ -159,6 +402,12 @@ export async function discardTomatoDownloadFiles(localBookId: string): Promise<v
   const temporary = new File(`${stored.uri}.download-tmp`);
   if (temporary.exists) temporary.delete();
   if (stored.exists) stored.delete();
+  const targets = !cacheTarget ? [] : Array.isArray(cacheTarget) ? cacheTarget : [cacheTarget];
+  for (const target of targets) {
+    if (target.chapterIds.length) {
+      await deleteCachedChapters(target.officialBookId, target.chapterIds);
+    }
+  }
 }
 
 type UpdateJournal = { version: 2; beforeCount: number; afterCount: number; originalUri: string; stagedUri: string };

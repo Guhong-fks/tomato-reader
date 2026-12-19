@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { styles } from './appStyles';
+import SourceSwitchModal from './SourceSwitchModal';
 import type { Book, DownloadTask } from './libraryRepository';
+import type { RemoteChapter } from './tomatoApi';
 
 type ShelfScreenProps = {
   visible: boolean;
@@ -25,6 +27,17 @@ type ShelfScreenProps = {
   onPauseDownloadTask(task: DownloadTask): Promise<void>;
   onResumeDownloadTask(task: DownloadTask, openWhenComplete: boolean): Promise<void>;
   onDiscardDownloadTask(task: DownloadTask): Promise<void>;
+  onSavePartialDownloadTask(task: DownloadTask): Promise<boolean>;
+  onSkipFailedChapter(task: DownloadTask): Promise<void>;
+  onSwitchTaskSource(
+    task: DownloadTask,
+    params: {
+      newBookId: string;
+      newSourceName?: string;
+      keptCount: number;
+      remainingChapters: RemoteChapter[];
+    },
+  ): Promise<boolean>;
 };
 
 type ShelfItem = { type: 'book'; book: Book } | { type: 'add' } | { type: 'spacer'; id: string };
@@ -51,7 +64,11 @@ export default function ShelfScreen({
   onPauseDownloadTask,
   onResumeDownloadTask,
   onDiscardDownloadTask,
+  onSavePartialDownloadTask,
+  onSkipFailedChapter,
+  onSwitchTaskSource,
 }: ShelfScreenProps) {
+  const [switchingTask, setSwitchingTask] = useState<DownloadTask | null>(null);
   const [shelfQuery, setShelfQuery] = useState('');
   const [shelfSortMode, setShelfSortMode] = useState<'recent' | 'title'>('recent');
   const [managedBook, setManagedBook] = useState<Book | null>(null);
@@ -165,38 +182,98 @@ export default function ShelfScreen({
         const isActive = isTaskActive(task.outputBookId);
         const isQueued = task.status === 'queued';
         const isPausing = task.status === 'paused' && isActive;
+        const activeTotal = task.chapters.filter((chapter) => !chapter.skipped).length || task.chapters.length;
+        const completedCount = Math.min(task.completedCount ?? 0, activeTotal);
+        const progressRatio = activeTotal > 0 ? Math.max(0, Math.min(1, completedCount / activeTotal)) : 0;
+        const hasPartial = completedCount > 0;
+        const canSkipFailed = Boolean(task.lastFailure && activeTotal > 1);
+        const failurePrefix = task.lastFailure
+          ? `第 ${task.firstChapterNumber + task.lastFailure.chapterIndex} 章失败：`
+          : '';
         const caption = isPausing
           ? '正在暂停…'
           : isQueued
-            ? `排队中 · ${task.chapters.length} 章`
+            ? `排队中 · ${completedCount > 0 ? `已下载 ${completedCount}/${activeTotal} 章` : `${activeTotal} 章`}`
             : task.status === 'running'
-              ? (downloadProgress[task.outputBookId] || '正在下载，完成的章节已缓存')
-              : task.lastError || `下载已暂停 · ${task.chapters.length} 章可继续`;
+              ? (downloadProgress[task.outputBookId] || `正在下载（${completedCount}/${activeTotal} 章），已完成章节已缓存`)
+              : task.lastError
+                ? `${failurePrefix}${task.lastError}`
+                : hasPartial
+                  ? `下载已暂停 · 已下载 ${completedCount}/${activeTotal} 章可继续`
+                  : `下载已暂停 · ${activeTotal} 章可继续`;
+        const confirmSavePartial = () => Alert.alert(
+          '保存已下载章节？',
+          `将把《${task.title}》已连续下载的章节（当前记录 ${completedCount} 章）保存到书架，并移除此下载任务。`,
+          [
+            { text: '取消', style: 'cancel' },
+            { text: '保存并移除任务', onPress: () => { void onSavePartialDownloadTask(task); } },
+          ],
+        );
+        const confirmDiscard = () => Alert.alert(
+          '移除下载任务？',
+          `将移除《${task.title}》下载任务并清理已缓存的章节文件。`,
+          [
+            { text: '取消', style: 'cancel' },
+            { text: '移除并清理缓存', style: 'destructive', onPress: () => { void onDiscardDownloadTask(task); } },
+          ],
+        );
         return (
           <View key={task.outputBookId} style={styles.downloadTaskCard}>
-            <View style={styles.downloadTaskCopy}>
-              <Text style={styles.downloadTaskTitle} numberOfLines={1}>{task.title}</Text>
-              <Text style={styles.downloadTaskCaption} numberOfLines={2}>{caption}</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isQueued ? `《${task.title}》正在排队`
-                : isPausing ? `《${task.title}》正在暂停`
-                  : isActive ? `暂停《${task.title}》下载` : `继续《${task.title}》下载`}
-              disabled={isQueued || isPausing}
-              style={({ pressed }) => [styles.downloadTaskAction, pressed && styles.pressed]}
-              onPress={() => task.status === 'running' ? void onPauseDownloadTask(task)
-                : !isActive ? void onResumeDownloadTask(task, true) : undefined}
-            >
-              <Text style={styles.downloadTaskActionText}>{isQueued ? '排队中' : isPausing ? '暂停中' : isActive ? '暂停' : '继续'}</Text>
-            </Pressable>
-            {!isActive ? (
+            <View style={styles.downloadTaskHeader}>
+              <View style={styles.downloadTaskCopy}>
+                <View style={styles.downloadTaskTitleRow}>
+                  <Text style={styles.downloadTaskTitle} numberOfLines={1}>{task.title}</Text>
+                  {task.sourceName ? <Text style={styles.downloadTaskSource} numberOfLines={1}>{task.sourceName}</Text> : null}
+                </View>
+                <View style={styles.downloadTaskProgressTrack}>
+                  <View style={[styles.downloadTaskProgressFill, { width: `${Math.round(progressRatio * 100)}%` }]} />
+                </View>
+                <Text style={styles.downloadTaskCaption} numberOfLines={2}>{caption}</Text>
+              </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`移除《${task.title}》下载任务`}
-                style={({ pressed }) => [styles.downloadTaskRemove, pressed && styles.pressed]}
-                onPress={() => void onDiscardDownloadTask(task)}
-              ><Text style={styles.downloadTaskRemoveText}>移除</Text></Pressable>
+                accessibilityLabel={isQueued ? `《${task.title}》正在排队`
+                  : isPausing ? `《${task.title}》正在暂停`
+                    : isActive ? `暂停《${task.title}》下载` : `继续《${task.title}》下载`}
+                disabled={isQueued || isPausing}
+                style={({ pressed }) => [styles.downloadTaskAction, pressed && styles.pressed]}
+                onPress={() => task.status === 'running' ? void onPauseDownloadTask(task)
+                  : !isActive ? void onResumeDownloadTask(task, true) : undefined}
+              >
+                <Text style={styles.downloadTaskActionText}>{isQueued ? '排队中' : isPausing ? '暂停中' : isActive ? '暂停' : '继续'}</Text>
+              </Pressable>
+            </View>
+            {!isActive ? (
+              <View style={styles.downloadTaskSecondaryRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`为《${task.title}》换源`}
+                  style={({ pressed }) => [styles.downloadTaskSecondaryAction, pressed && styles.pressed]}
+                  onPress={() => setSwitchingTask(task)}
+                ><Text style={styles.downloadTaskSecondaryActionText}>换源</Text></Pressable>
+                {hasPartial ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`保存《${task.title}》已下载章节`}
+                    style={({ pressed }) => [styles.downloadTaskSecondaryAction, pressed && styles.pressed]}
+                    onPress={confirmSavePartial}
+                  ><Text style={styles.downloadTaskSecondaryActionText}>保存已下 ({completedCount})</Text></Pressable>
+                ) : null}
+                {canSkipFailed ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`跳过《${task.title}》失败章节并继续`}
+                    style={({ pressed }) => [styles.downloadTaskSecondaryAction, pressed && styles.pressed]}
+                    onPress={() => void onSkipFailedChapter(task)}
+                  ><Text style={styles.downloadTaskSecondaryActionText}>跳过失败章</Text></Pressable>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`移除《${task.title}》下载任务`}
+                  style={({ pressed }) => [styles.downloadTaskRemove, pressed && styles.pressed]}
+                  onPress={confirmDiscard}
+                ><Text style={styles.downloadTaskRemoveText}>移除</Text></Pressable>
+              </View>
             ) : null}
           </View>
         );
@@ -367,6 +444,11 @@ export default function ShelfScreen({
           </View>
         </View>
       </Modal>
+      <SourceSwitchModal
+        task={switchingTask}
+        onClose={() => setSwitchingTask(null)}
+        onConfirmSwitch={onSwitchTaskSource}
+      />
     </View>
   );
 }

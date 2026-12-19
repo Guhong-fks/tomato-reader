@@ -97,7 +97,7 @@ test('versioned migration preserves legacy shelf data and expands the single tas
   const repository = loadRepository(createAdapter(db));
 
   const books = await repository.loadBooks();
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
   assert.deepEqual(JSON.parse(JSON.stringify(books[0])), {
     id: 'old-book', title: '旧书', sourceTitle: '旧书', uri: 'file:///old.txt', format: 'txt',
     createdAt: 42, chapterCount: 1, officialBookId: 'alpha~book', readingMode: 'local', fileHash: null,
@@ -192,4 +192,31 @@ test('refuses to open a database created by a newer schema version', async (t) =
   const repository = loadRepository(createAdapter(db));
   await assert.rejects(repository.loadBooks(), /比当前应用更新/);
   assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='books'").get(), undefined);
+});
+
+test('schema v4 adds sourceBookId to tomato_book_chapters and preserves per-chapter provenance', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const repository = loadRepository(createAdapter(db));
+  await repository.persistBook(
+    {
+      id: 'multi-book',
+      title: '多源书',
+      uri: 'file:///multi.txt',
+      format: 'txt',
+      createdAt: 10,
+      chapterCount: 2,
+      officialBookId: 'beta~book',
+      readingMode: 'local',
+    },
+    [
+      { id: 'alpha~c1', title: '第一章', order: 0, sourceBookId: 'alpha~book' },
+      { id: 'beta~c2', title: '第二章', order: 1, sourceBookId: 'beta~book' },
+    ],
+  );
+  const rows = db.prepare('SELECT chapterId, sourceBookId FROM tomato_book_chapters WHERE bookId=? ORDER BY chapterOrder').all('multi-book');
+  assert.deepEqual(rows.map((r) => ({ chapterId: r.chapterId, sourceBookId: r.sourceBookId })), [
+    { chapterId: 'alpha~c1', sourceBookId: 'alpha~book' },
+    { chapterId: 'beta~c2', sourceBookId: 'beta~book' },
+  ]);
 });
