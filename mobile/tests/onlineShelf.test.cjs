@@ -21,12 +21,18 @@ function repository(db) {
       return adapter.withTransactionAsync(() => action(adapter));
     },
   };
-  const loaded = { exports: {} };
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/libraryRepository.ts'), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { exports: loaded.exports, module: loaded, Date, Error,
-    require: (id) => { assert.equal(id, 'expo-sqlite'); return { openDatabaseAsync: async () => adapter }; } });
-  return loaded.exports;
+  const loadTs = (filePath, req) => {
+    const loaded = { exports: {} };
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(filePath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText, { exports: loaded.exports, module: loaded, Date, Error, Math, Map, Number, JSON, Set, String, require: req });
+    return loaded.exports;
+  };
+  return loadTs(path.join(__dirname, '../src/libraryRepository.ts'), (id) => {
+    if (id === './libraryBackup') return loadTs(path.join(__dirname, '../src/libraryBackup.ts'), (dep) => require(dep));
+    assert.equal(id, 'expo-sqlite');
+    return { openDatabaseAsync: async () => adapter };
+  });
 }
 
 const online = { id: 'web~Ym9vaw', officialBookId: 'web~Ym9vaw', title: '在线测试书', sourceTitle: '在线测试书',
@@ -54,7 +60,7 @@ function appHarness(api, downloadTomatoBook = async () => { throw new Error('une
   };
   const overrides = {
     react: { ...react, default: react, __esModule: true },
-    'react-native': { ...Object.fromEntries(['ActivityIndicator', 'FlatList', 'Modal', 'Pressable', 'ScrollView', 'Text', 'TextInput', 'View'].map((key) => [key, key])),
+    'react-native': { ...Object.fromEntries(['ActivityIndicator', 'FlatList', 'Image', 'Modal', 'Pressable', 'ScrollView', 'Text', 'TextInput', 'View'].map((key) => [key, key])),
       Alert: { alert: (...args) => alerts.push(args) }, Keyboard: { dismiss() {} } },
     'react-native-safe-area-context': { SafeAreaProvider: 'SafeAreaProvider' },
     'expo-file-system': { File: class { constructor(uri) { fileAccesses.push(uri); throw new Error('online must not touch files'); } } },
@@ -91,8 +97,17 @@ function appHarness(api, downloadTomatoBook = async () => { throw new Error('une
         if (id === './NetworkSearchResults') return load(path.join(__dirname, '../src/NetworkSearchResults.tsx'));
         if (id === './ChapterRangeSelector') return load(path.join(__dirname, '../src/ChapterRangeSelector.tsx'));
         if (id === './RemoteSourceDetails') return load(path.join(__dirname, '../src/RemoteSourceDetails.tsx'));
+        if (id === './SourceSwitchModal') return { default: () => null, __esModule: true };
+        if (id === './src/localImport') return load(path.join(__dirname, '../src/localImport.ts'));
+        if (id === './src/libraryBackup') return load(path.join(__dirname, '../src/libraryBackup.ts'));
         if (id === './src/ShelfScreen') return load(path.join(__dirname, '../src/ShelfScreen.tsx'));
         if (id === './downloadTaskQueue') return load(path.join(__dirname, '../src/downloadTaskQueue.ts'));
+        if (id === '../modules/download-foreground-service') return {
+          isDownloadForegroundServiceAvailable: () => false,
+          requestDownloadNotificationPermission: async () => false,
+          updateDownloadForegroundNotification: async () => false,
+          stopDownloadForegroundNotification: async () => {},
+        };
         if (id === './tomatoDownload') return overrides['./src/tomatoDownload'];
         if (id === './id') return { createLocalId: () => 'test-download-id' };
         if (id === './onlineReader') return load(path.join(__dirname, '../src/onlineReader.ts'));

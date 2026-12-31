@@ -15,16 +15,33 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { Book } from './libraryRepository';
-import type { Progress, ReaderPreferences } from './libraryRepository';
-import type { BookReaderChapter, BookReaderSession } from './bookReader';
+import {
+  deleteBookmark,
+  loadBookmarks,
+  saveBookmark,
+  type Book,
+  type Bookmark,
+  type Progress,
+  type ReaderPreferences,
+} from './libraryRepository';
+import { createLocalId } from './id';
+import type { BookReaderChapter, BookReaderSession, BookSearchHit } from './bookReader';
 import type { ChapterImage } from './epub';
 import { createReaderBlocks, type ReaderBlock } from './readerBlocks';
+import { clampPageIndex, paginateChapterText } from './pageLayoutEngine';
+import { computeSliderChapterIndex, computeTapPageStep, formatImmersiveProgress } from './readerPaging';
+import {
+  resolveHorizontalPadding,
+  resolveParagraphSpacingMultiplier,
+  resolveReaderTheme,
+} from './readerTheme';
 import { styles } from './appStyles';
 import { readerBenchmark } from './readerBenchmark';
 import ReaderDirectoryModal from './ReaderDirectoryModal';
+import ReaderSearchModal from './ReaderSearchModal';
 import ReaderSettingsModal from './ReaderSettingsModal';
 import { useReaderGestures } from './useReaderGestures';
+import { useReaderHardware } from './useReaderHardware';
 import { useReaderPreferences } from './useReaderPreferences';
 import { useReaderProgress } from './useReaderProgress';
 
@@ -37,6 +54,7 @@ type ReaderScreenProps = {
   sourceLabel?: string;
   isOnShelf?: boolean;
   onAddToShelf?(): Promise<void>;
+  onConvertToOffline?(): void;
   error: string;
   onClose(): void;
   onError(error: string): void;
@@ -81,6 +99,7 @@ export default function ReaderScreen({
   initialPreferences,
   isOnShelf,
   onAddToShelf,
+  onConvertToOffline,
   error,
   onClose,
   onError,
@@ -99,7 +118,16 @@ export default function ReaderScreen({
   });
   const [showDirectory, setShowDirectory] = useState(false);
   const [showReaderSettings, setShowReaderSettings] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
   const [showChrome, setShowChrome] = useState(false);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [draggingChapterIndex, setDraggingChapterIndex] = useState<number | null>(null);
+  const sliderTrackWidth = useRef(0);
+  const draggingChapterRef = useRef<number | null>(null);
+  const [discreteViewport, setDiscreteViewport] = useState({ width: 0, height: 0 });
+  const [discretePageIndex, setDiscretePageIndex] = useState(0);
+  const discretePageIndexRef = useRef(0);
+  discretePageIndexRef.current = discretePageIndex;
   const [readerClock, setReaderClock] = useState(() => formatReaderClock(new Date()));
   const [chapterBusy, setChapterBusy] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -184,9 +212,60 @@ export default function ReaderScreen({
     }
   }).current;
 
-  const { darkMode, fontSize, lineSpacing, pageTurnMode } = preferences;
+  const { fontSize, lineSpacing, pageTurnMode } = preferences;
+  useReaderHardware({ keepAwake: preferences.keepAwake, customBrightness: preferences.customBrightness });
+  const theme = useMemo(() => resolveReaderTheme(preferences), [preferences]);
+  const darkMode = theme.isDark;
+  const horizontalPadding = resolveHorizontalPadding(preferences);
   const lineHeight = Math.round(fontSize * lineSpacing);
+  const paragraphGap = Math.round(lineHeight * resolveParagraphSpacingMultiplier(preferences));
   const isStreaming = Boolean(reader.loadNextTextWindow);
+  const hasChapterImages = Boolean(currentChapter.parts?.some((part) => part.kind === 'image'));
+  const useDiscretePaging = pageTurnMode === 'tap' && !isStreaming && !hasChapterImages;
+  const discretePages = useMemo(() => {
+    if (!useDiscretePaging || discreteViewport.width <= 0 || discreteViewport.height <= 0) return [];
+    return paginateChapterText({
+      title: currentChapter.title,
+      chapterNumber: chapterIndex + 1,
+      text: currentChapter.text,
+      viewportWidth: discreteViewport.width,
+      viewportHeight: discreteViewport.height,
+      fontSize,
+      lineHeight,
+      horizontalPadding,
+      paragraphGap,
+    });
+  }, [
+    chapterIndex,
+    currentChapter.text,
+    currentChapter.title,
+    discreteViewport.height,
+    discreteViewport.width,
+    fontSize,
+    horizontalPadding,
+    lineHeight,
+    paragraphGap,
+    useDiscretePaging,
+  ]);
+
+  useEffect(() => {
+    if (!useDiscretePaging || !discretePages.length) return;
+    if (restorePending.current) {
+      const targetPage = restoreLastPage.current
+        ? discretePages.length - 1
+        : clampPageIndex(Math.round(restoreTargetY.current / Math.max(240, discreteViewport.height)), discretePages.length);
+      discretePageIndexRef.current = targetPage;
+      setDiscretePageIndex(targetPage);
+      pageMetrics.current.scrollY = targetPage * Math.max(240, discreteViewport.height);
+      restorePending.current = false;
+      restoreLastPage.current = false;
+      pageTurnReady.current = true;
+    } else if (discretePageIndexRef.current >= discretePages.length) {
+      const clamped = discretePages.length - 1;
+      discretePageIndexRef.current = clamped;
+      setDiscretePageIndex(clamped);
+    }
+  }, [discretePages, discreteViewport.height, useDiscretePaging]);
   const readerBlocks = useMemo(() => isStreaming ? streamBlocks : chapterBlocks(currentChapter),
     [currentChapter, isStreaming, streamBlocks]);
   const continuousItems = useMemo<ContinuousItem[]>(() => continuousChapters.flatMap(({ index, chapter }) => [
@@ -216,7 +295,67 @@ export default function ReaderScreen({
     return () => clearInterval(timer);
   }, []);
 
-  const goChapter = useCallback(async (index: number, openAtEnd = false): Promise<boolean> => {
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof loadBookmarks !== 'function') return () => { cancelled = true; };
+    void Promise.resolve(loadBookmarks(book.id))
+      .then((loaded) => {
+        if (!cancelled && Array.isArray(loaded)) setBookmarks(loaded);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [book.id]);
+
+  const currentChapterBookmark = useMemo(
+    () => bookmarks.find((item) => item.chapterIndex === chapterIndex),
+    [bookmarks, chapterIndex],
+  );
+
+  const toggleCurrentBookmark = useCallback(async () => {
+    if (closingRef.current) return;
+    if (currentChapterBookmark) {
+      try {
+        if (typeof deleteBookmark === 'function') await deleteBookmark(currentChapterBookmark.id);
+        setBookmarks((current) => current.filter((item) => item.id !== currentChapterBookmark.id));
+      } catch (e) {
+        onError(`移除书签失败：${message(e)}`);
+      }
+      return;
+    }
+    const progress = currentProgress();
+    const excerpt = currentChapter.text.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const created: Bookmark = {
+      id: createLocalId(),
+      bookId: book.id,
+      chapterIndex: progress.chapterIndex,
+      chapterTitle: currentChapter.title,
+      scrollY: progress.scrollY,
+      textOffset: progress.textOffset ?? 0,
+      excerpt,
+      createdAt: Date.now(),
+    };
+    try {
+      if (typeof saveBookmark === 'function') await saveBookmark(created);
+      setBookmarks((current) => [created, ...current]);
+    } catch (e) {
+      onError(`添加书签失败：${message(e)}`);
+    }
+  }, [book.id, currentChapter.text, currentChapter.title, currentChapterBookmark, currentProgress, onError]);
+
+  const handleDeleteBookmark = useCallback(async (id: string) => {
+    try {
+      if (typeof deleteBookmark === 'function') await deleteBookmark(id);
+      setBookmarks((current) => current.filter((item) => item.id !== id));
+    } catch (e) {
+      onError(`删除书签失败：${message(e)}`);
+    }
+  }, [onError]);
+
+  const goChapter = useCallback(async (
+    index: number,
+    openAtEnd = false,
+    targetPosition?: { scrollY?: number; textOffset?: number },
+  ): Promise<boolean> => {
     if (index < 0 || index >= reader.chapters.length || chapterBusy || closingRef.current) return false;
     const operationGeneration = readerGeneration.current;
     continuousGeneration.current += 1;
@@ -229,13 +368,15 @@ export default function ReaderScreen({
       scheduleProgressSave(currentProgress());
       await flushProgress();
       if (closingRef.current || operationGeneration !== readerGeneration.current) return false;
-      const next = await reader.loadChapter(index);
+      const requestedOffset = reader.loadNextTextWindow ? (targetPosition?.textOffset ?? 0) : 0;
+      const next = await reader.loadChapter(index, requestedOffset);
       if (closingRef.current || operationGeneration !== readerGeneration.current) return false;
-      scheduleProgressSave({ chapterIndex: index, scrollY: 0, textOffset: 0 });
+      const targetScrollY = reader.loadNextTextWindow ? 0 : Math.max(0, targetPosition?.scrollY ?? 0);
+      scheduleProgressSave({ chapterIndex: index, scrollY: targetScrollY, textOffset: requestedOffset });
       await flushProgress();
       if (closingRef.current || operationGeneration !== readerGeneration.current) return false;
       pageMetrics.current.contentHeight = 0;
-      pageMetrics.current.scrollY = 0;
+      pageMetrics.current.scrollY = targetScrollY;
       const chapterSection = { index, chapter: next };
       continuousChaptersRef.current = [chapterSection];
       setContinuousChapters([chapterSection]);
@@ -247,20 +388,21 @@ export default function ReaderScreen({
       streamLoadingRef.current = false;
       setStreamLoading(false);
       streamOffset.current = next.nextTextOffset ?? 0;
-      visibleTextOffset.current = next.startTextOffset ?? 0;
-      benchmarkScroll.current = { at: Date.now(), offset: next.startTextOffset ?? 0, chapterIndex: index };
+      visibleTextOffset.current = next.startTextOffset ?? requestedOffset;
+      benchmarkScroll.current = { at: Date.now(), offset: next.startTextOffset ?? requestedOffset, chapterIndex: index };
       streamDoneRef.current = next.textDone ?? true;
       setStreamDone(next.textDone ?? true);
-      setStreamBlocks(reader.loadNextTextWindow ? createReaderBlocks(next.text, next.textOffset ?? next.startTextOffset ?? 0, next.crlfOffsets) : []);
-      restoreTargetY.current = 0;
+      setStreamBlocks(reader.loadNextTextWindow ? createReaderBlocks(next.text, next.textOffset ?? next.startTextOffset ?? requestedOffset, next.crlfOffsets) : []);
+      restoreTargetY.current = targetScrollY;
       restorePending.current = true;
       lastBlockLaidOut.current = false;
-      progressBeforeRestore.current = { chapterIndex: index, scrollY: 0, textOffset: next.startTextOffset ?? 0 };
+      progressBeforeRestore.current = { chapterIndex: index, scrollY: targetScrollY, textOffset: next.startTextOffset ?? requestedOffset };
       pendingPageAdvance.current = null;
       restoreLastPage.current = openAtEnd;
       setCurrentChapter(next);
       setChapterIndex(index);
       setShowDirectory(false);
+      setShowSearch(false);
       return true;
     } catch (e) {
       if (!closingRef.current && operationGeneration === readerGeneration.current) {
@@ -482,8 +624,49 @@ export default function ReaderScreen({
 
   const turnPage = useCallback((direction: 'previous' | 'next') => {
     if (closingRef.current || !pageTurnReady.current || pageTurnBusy.current || chapterBusy) return;
+    if (useDiscretePaging && discretePages.length > 0) {
+      const nextPage = direction === 'next' ? discretePageIndexRef.current + 1 : discretePageIndexRef.current - 1;
+      const crossesChapter = nextPage < 0 || nextPage >= discretePages.length;
+      const targetChapter = direction === 'next' ? chapterIndex + 1 : chapterIndex - 1;
+      if (crossesChapter && (targetChapter < 0 || targetChapter >= reader.chapters.length)) return;
+
+      const width = pageMetrics.current.viewportWidth || discreteViewport.width || 360;
+      const outgoingX = direction === 'next' ? -width : width;
+      const incomingX = -outgoingX;
+      pageTurnBusy.current = true;
+      Animated.timing(pageTransitionX, { toValue: outgoingX, duration: 140, useNativeDriver: true }).start(({ finished }) => {
+        if (!finished) {
+          pageTurnBusy.current = false;
+          return;
+        }
+        if (crossesChapter) {
+          void goChapter(targetChapter, direction === 'previous').then((changed) => {
+            if (!changed) {
+              pageTurnBusy.current = false;
+              pageTransitionX.setValue(0);
+              return;
+            }
+            pageTransitionX.setValue(incomingX);
+            setTimeout(() => {
+              Animated.timing(pageTransitionX, { toValue: 0, duration: 160, useNativeDriver: true })
+                .start(() => { pageTurnBusy.current = false; });
+            }, 60);
+          });
+        } else {
+          discretePageIndexRef.current = nextPage;
+          setDiscretePageIndex(nextPage);
+          pageMetrics.current.scrollY = nextPage * Math.max(240, discreteViewport.height || pageMetrics.current.viewportHeight);
+          saveVisibleProgress.current();
+          pageTransitionX.setValue(incomingX);
+          Animated.timing(pageTransitionX, { toValue: 0, duration: 160, useNativeDriver: true })
+            .start(() => { pageTurnBusy.current = false; });
+        }
+      });
+      return;
+    }
+
     const { viewportHeight, contentHeight, scrollY } = pageMetrics.current;
-    const pageHeight = Math.max(viewportHeight, 240);
+    const pageHeight = computeTapPageStep(viewportHeight, lineHeight);
     const maxScrollY = Math.max(0, contentHeight - viewportHeight);
     const atStart = scrollY <= 24;
     const atEnd = scrollY >= maxScrollY - 24;
@@ -532,7 +715,7 @@ export default function ReaderScreen({
           .start(() => { pageTurnBusy.current = false; });
       }
     });
-  }, [chapterBusy, chapterIndex, goChapter, isStreaming, loadNextTextWindow, pageTransitionX, reader.chapters.length]);
+  }, [chapterBusy, chapterIndex, discretePages.length, discreteViewport.height, discreteViewport.width, goChapter, isStreaming, lineHeight, loadNextTextWindow, pageTransitionX, reader.chapters.length, useDiscretePaging]);
 
   const getViewportWidth = useCallback(() => pageMetrics.current.viewportWidth, []);
   const toggleChrome = useCallback(() => setShowChrome((visible) => !visible), []);
@@ -574,28 +757,30 @@ export default function ReaderScreen({
   const isContinuousScroll = continuousLayoutActive.current && pageTurnMode === 'scroll' && !isStreaming;
   const listData: Array<BodyBlock | ContinuousItem> = isContinuousScroll ? continuousItems : readerBlocks;
 
+  const activeSliderIndex = draggingChapterIndex ?? chapterIndex;
+  const sliderRatio = reader.chapters.length > 1 ? activeSliderIndex / (reader.chapters.length - 1) : 1;
+
   return (
     <View style={[
       styles.reader,
-      darkMode && styles.readerDark,
-      { paddingTop: safeTopInset, paddingBottom: insets.bottom },
+      { backgroundColor: theme.background, paddingTop: safeTopInset, paddingBottom: insets.bottom },
     ]}>
       {showChrome ? (
-        <View style={[styles.header, styles.readerMenuHeader, darkMode && styles.headerDark, darkMode && styles.readerMenuHeaderDark]}>
+        <View style={[styles.header, styles.readerMenuHeader, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={closing ? '正在保存阅读进度' : '保存进度并返回'}
             accessibilityState={{ disabled: closing }}
             disabled={closing}
-            style={[styles.readerHeaderButton, darkMode && styles.readerControlDark]}
+            style={[styles.readerHeaderButton, { backgroundColor: theme.control }]}
             onPress={() => { void closeReader(); }}
           >
-            {closing ? <ActivityIndicator size="small" color={darkMode ? '#c7b7a6' : '#7c5c49'} />
-              : <Text style={[styles.readerHeaderGlyph, darkMode && styles.textDarkSecondary]}>‹</Text>}
+            {closing ? <ActivityIndicator size="small" color={theme.controlText} />
+              : <Text style={[styles.readerHeaderGlyph, { color: theme.controlText }]}>‹</Text>}
           </Pressable>
           <View style={styles.readerHeaderTitle}>
-            <Text style={[styles.readerBook, darkMode && styles.textDarkPrimary]} numberOfLines={1}>{book.title}</Text>
-            <Text style={[styles.readerHeaderMeta, darkMode && styles.textDarkMuted]} numberOfLines={1}>
+            <Text style={[styles.readerBook, { color: theme.title }]} numberOfLines={1}>{book.title}</Text>
+            <Text style={[styles.readerHeaderMeta, { color: theme.muted }]} numberOfLines={1}>
               {closing ? '正在保存阅读进度…' : currentChapter.title}
             </Text>
           </View>
@@ -603,35 +788,68 @@ export default function ReaderScreen({
             accessibilityRole="button"
             accessibilityLabel={isOnShelf ? '已在书架' : '加入书架'}
             disabled={isOnShelf || addingToShelf || closing}
-            style={[styles.directoryButton, { paddingHorizontal: 8 }, darkMode && styles.readerControlDark]}
+            style={[styles.directoryButton, { paddingHorizontal: 8, backgroundColor: theme.control }]}
             onPress={() => { void addToShelf(); }}
           >
-            <Text style={[styles.directoryButtonText, darkMode && styles.textDarkSecondary]}>
+            <Text style={[styles.directoryButtonText, { color: theme.controlText }]}>
               {isOnShelf ? '已在书架' : addingToShelf ? '保存中…' : '加入书架'}
             </Text>
           </Pressable> : null}
+          {book.readingMode === 'online' && onConvertToOffline ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="下载全本转离线"
+              disabled={closing}
+              style={[styles.directoryButton, { paddingHorizontal: 8, backgroundColor: theme.control }]}
+              onPress={onConvertToOffline}
+            >
+              <Text style={[styles.directoryButtonText, { color: theme.controlText }]}>转离线</Text>
+            </Pressable>
+          ) : null}
+          {book.readingMode !== 'online' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="书内搜索"
+              disabled={closing}
+              style={[styles.readerSettingsHeaderButton, { backgroundColor: theme.control }]}
+              onPress={() => setShowSearch(true)}
+            >
+              <Text style={[styles.readerSettingsHeaderText, { color: theme.controlText }]}>搜</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={currentChapterBookmark ? '取消书签' : '添加书签'}
+            disabled={closing}
+            style={[styles.readerSettingsHeaderButton, { backgroundColor: currentChapterBookmark ? theme.accent : theme.control }]}
+            onPress={() => { void toggleCurrentBookmark(); }}
+          >
+            <Text style={[styles.readerSettingsHeaderText, { color: currentChapterBookmark ? '#fffaf4' : theme.controlText }]}>
+              {currentChapterBookmark ? '★' : '☆'}
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="阅读设置"
             disabled={closing}
-            style={[styles.readerSettingsHeaderButton, darkMode && styles.readerControlDark]}
+            style={[styles.readerSettingsHeaderButton, { backgroundColor: theme.control }]}
             onPress={() => setShowReaderSettings(true)}
           >
-            <Text style={[styles.readerSettingsHeaderText, darkMode && styles.textDarkSecondary]}>Aa</Text>
+            <Text style={[styles.readerSettingsHeaderText, { color: theme.controlText }]}>Aa</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="章节目录"
             disabled={closing}
-            style={[styles.directoryButton, darkMode && styles.readerControlDark]}
+            style={[styles.directoryButton, { backgroundColor: theme.control }]}
             onPress={() => setShowDirectory(true)}
           >
-            <Text style={[styles.directoryButtonText, darkMode && styles.textDarkSecondary]}>目录</Text>
+            <Text style={[styles.directoryButtonText, { color: theme.controlText }]}>目录</Text>
           </Pressable>
         </View>
       ) : (
         <View pointerEvents="none" style={styles.readerMinimalHeader}>
-          <Text style={[styles.readerChapterBadge, darkMode && styles.readerChapterBadgeDark]} numberOfLines={1}>
+          <Text style={[styles.readerChapterBadge, { backgroundColor: theme.badgeBackground, color: theme.badgeText }]} numberOfLines={1}>
             {currentChapter.title}
           </Text>
         </View>
@@ -640,13 +858,66 @@ export default function ReaderScreen({
         pointerEvents={closing ? 'none' : 'auto'}
         style={[styles.readerContentViewport, { transform: [{ translateX: pageTransitionX }] }]}
       >
+        {useDiscretePaging ? (
+          <View
+            style={[
+              styles.readerScroll,
+              {
+                backgroundColor: theme.background,
+                paddingHorizontal: horizontalPadding,
+                paddingTop: 16,
+                paddingBottom: 16,
+              },
+            ]}
+            accessibilityLabel="阅读正文，点按屏幕中央显示菜单，点按左右两侧翻页"
+            onLayout={(event) => {
+              const { width, height } = event.nativeEvent.layout;
+              pageMetrics.current.viewportWidth = width;
+              pageMetrics.current.viewportHeight = height;
+              if (Math.abs(discreteViewport.width - width) > 1 || Math.abs(discreteViewport.height - height) > 1) {
+                setDiscreteViewport({ width, height });
+              }
+            }}
+            onTouchStart={gestureHandlers.onPageTouchStart}
+            onTouchEnd={gestureHandlers.onPageTouchEnd}
+            onTouchCancel={gestureHandlers.onPageTouchCancel}
+          >
+            {(() => {
+              const activePage = discretePages[clampPageIndex(discretePageIndex, discretePages.length)];
+              if (!activePage) return null;
+              return (
+                <>
+                  {activePage.isFirstPage ? (
+                    <>
+                      <Text allowFontScaling={false} style={[styles.chapterEyebrow, { color: theme.muted }]}>第 {String(chapterIndex + 1).padStart(2, '0')} 章</Text>
+                      <Text allowFontScaling={false} style={[styles.chapterTitle, { color: theme.title }]}>{currentChapter.title}</Text>
+                      <View style={[styles.chapterDivider, { backgroundColor: theme.accent }]} />
+                    </>
+                  ) : null}
+                  {activePage.paragraphs.map((segment, segIdx) => (
+                    <Text
+                      key={`${activePage.pageIndex}:${segIdx}`}
+                      allowFontScaling={false}
+                      style={[
+                        styles.chapterBody,
+                        { color: theme.text, fontSize, lineHeight, marginBottom: segment.paragraphEnd ? paragraphGap : 0 },
+                      ]}
+                    >
+                      {segment.text}
+                    </Text>
+                  ))}
+                </>
+              );
+            })()}
+          </View>
+        ) : (
         <FlatList
           key={`${book.id}-${continuousListVersion}-${pageTurnMode}`}
           ref={scroll}
           style={styles.readerScroll}
           contentContainerStyle={[
             styles.chapterContent,
-            darkMode && styles.chapterContentDark,
+            { backgroundColor: theme.background, paddingHorizontal: horizontalPadding },
             isContinuousScroll && { paddingTop: 0, paddingBottom: 0 },
           ]}
           data={listData}
@@ -665,9 +936,9 @@ export default function ReaderScreen({
             if (isContinuousScroll && 'kind' in item && item.kind === 'heading') {
               return (
                 <View style={{ paddingTop: 28 }}>
-                  <Text style={[styles.chapterEyebrow, darkMode && styles.textDarkMuted]}>第 {String(item.chapterIndex + 1).padStart(2, '0')} 章</Text>
-                  <Text style={[styles.chapterTitle, darkMode && styles.textDarkPrimary]}>{item.title}</Text>
-                  <View style={[styles.chapterDivider, darkMode && styles.chapterDividerDark]} />
+                  <Text style={[styles.chapterEyebrow, { color: theme.muted }]}>第 {String(item.chapterIndex + 1).padStart(2, '0')} 章</Text>
+                  <Text style={[styles.chapterTitle, { color: theme.title }]}>{item.title}</Text>
+                  <View style={[styles.chapterDivider, { backgroundColor: theme.accent }]} />
                 </View>
               );
             }
@@ -679,17 +950,16 @@ export default function ReaderScreen({
               }
             };
             if ('kind' in block) return <ReaderIllustration image={block} darkMode={darkMode} onLayout={onLayout} />;
-            return <Text onLayout={onLayout} style={[
+            return <Text selectable={pageTurnMode === 'scroll'} onLayout={onLayout} style={[
               styles.chapterBody,
-              darkMode && styles.chapterBodyDark,
-              { fontSize, lineHeight, marginBottom: block.paragraphEnd ? lineHeight : 0 },
+              { color: theme.text, fontSize, lineHeight, marginBottom: block.paragraphEnd ? paragraphGap : 0 },
             ]}>{block.text}</Text>;
           }}
           ListHeaderComponent={!isContinuousScroll ? (
             <>
-              <Text style={[styles.chapterEyebrow, darkMode && styles.textDarkMuted]}>第 {String(chapterIndex + 1).padStart(2, '0')} 章</Text>
-              <Text style={[styles.chapterTitle, darkMode && styles.textDarkPrimary]}>{currentChapter.title}</Text>
-              <View style={[styles.chapterDivider, darkMode && styles.chapterDividerDark]} />
+              <Text style={[styles.chapterEyebrow, { color: theme.muted }]}>第 {String(chapterIndex + 1).padStart(2, '0')} 章</Text>
+              <Text style={[styles.chapterTitle, { color: theme.title }]}>{currentChapter.title}</Text>
+              <View style={[styles.chapterDivider, { backgroundColor: theme.accent }]} />
             </>
           ) : null}
           onLayout={(event) => {
@@ -761,27 +1031,72 @@ export default function ReaderScreen({
           ListFooterComponent={isStreaming && streamLoading || loadingNextContinuousChapter
             ? <ActivityIndicator color="#b64c3d" /> : null}
         />
+        )}
       </Animated.View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {chapterBusy ? <View style={styles.busy}><ActivityIndicator color="#b64c3d" size="large" /></View> : null}
       {showChrome ? (
-        <View style={[styles.readerDock, styles.readerMenuDock, darkMode && styles.readerDockDark]}>
+        <View style={[styles.readerDock, styles.readerMenuDock, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
+          {reader.chapters.length > 1 ? (
+            <View style={styles.chapterSliderContainer}>
+              {draggingChapterIndex !== null ? (
+                <Text style={[styles.chapterSliderPreview, { color: theme.accent }]} numberOfLines={1}>
+                  第 {draggingChapterIndex + 1} 章 · {reader.chapters[draggingChapterIndex]?.title ?? ''}
+                </Text>
+              ) : null}
+              <View
+                accessibilityRole="adjustable"
+                accessibilityLabel="章节进度条"
+                style={styles.chapterSliderTrackTouch}
+                onLayout={(event) => { sliderTrackWidth.current = event.nativeEvent.layout.width; }}
+                onStartShouldSetResponder={() => !chapterBusy && !closing}
+                onMoveShouldSetResponder={() => !chapterBusy && !closing}
+                onResponderGrant={(event) => {
+                  const next = computeSliderChapterIndex(event.nativeEvent.locationX, sliderTrackWidth.current, reader.chapters.length);
+                  draggingChapterRef.current = next;
+                  setDraggingChapterIndex(next);
+                }}
+                onResponderMove={(event) => {
+                  const next = computeSliderChapterIndex(event.nativeEvent.locationX, sliderTrackWidth.current, reader.chapters.length);
+                  draggingChapterRef.current = next;
+                  setDraggingChapterIndex(next);
+                }}
+                onResponderRelease={() => {
+                  const target = draggingChapterRef.current;
+                  draggingChapterRef.current = null;
+                  setDraggingChapterIndex(null);
+                  if (target !== null && target !== chapterIndex) {
+                    void goChapter(target);
+                  }
+                }}
+                onResponderTerminate={() => {
+                  draggingChapterRef.current = null;
+                  setDraggingChapterIndex(null);
+                }}
+              >
+                <View style={[styles.chapterSliderTrack, { backgroundColor: theme.control }]}>
+                  <View style={[styles.chapterSliderFill, { width: `${Math.round(sliderRatio * 100)}%`, backgroundColor: theme.accent }]} />
+                  <View style={[styles.chapterSliderThumb, { left: `${Math.round(sliderRatio * 100)}%`, backgroundColor: theme.accent, borderColor: theme.surface }]} />
+                </View>
+              </View>
+            </View>
+          ) : null}
           <View style={styles.chapterControls}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="上一章"
-                style={({ pressed }) => [styles.chapterStep, darkMode && styles.readerControlDark, chapterIndex === 0 && styles.chapterStepDisabled, darkMode && chapterIndex === 0 && styles.chapterStepDisabledDark, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.chapterStep, { backgroundColor: theme.control }, chapterIndex === 0 && styles.chapterStepDisabled, darkMode && chapterIndex === 0 && styles.chapterStepDisabledDark, pressed && styles.pressed]}
                 onPress={() => void goChapter(chapterIndex - 1)}
                 disabled={chapterIndex === 0 || chapterBusy || closing}
               >
-                <Text style={[styles.chapterStepGlyph, darkMode && styles.textDarkSecondary, chapterIndex === 0 && styles.disabledText]}>‹</Text>
-                <Text style={[styles.chapterStepText, darkMode && styles.textDarkSecondary, chapterIndex === 0 && styles.disabledText]}>上一章</Text>
+                <Text style={[styles.chapterStepGlyph, { color: theme.controlText }, chapterIndex === 0 && styles.disabledText]}>‹</Text>
+                <Text style={[styles.chapterStepText, { color: theme.controlText }, chapterIndex === 0 && styles.disabledText]}>上一章</Text>
               </Pressable>
-              <View style={[styles.readerProgressSummary, darkMode && styles.readerControlDark]}>
-                <Text style={[styles.counter, darkMode && styles.textDarkSecondary]}>{chapterIndex + 1} / {reader.chapters.length}</Text>
+              <View style={[styles.readerProgressSummary, { backgroundColor: theme.control }]}>
+                <Text style={[styles.counter, { color: theme.controlText }]}>{chapterIndex + 1} / {reader.chapters.length}</Text>
                 <Text style={[
                   styles.readerSaveStatus,
-                  darkMode && styles.textDarkMuted,
+                  { color: theme.muted },
                   progressSaveStatus === 'error' && styles.readerSaveStatusError,
                   darkMode && progressSaveStatus === 'error' && styles.readerSaveStatusErrorDark,
                 ]}>
@@ -791,18 +1106,23 @@ export default function ReaderScreen({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="下一章"
-                style={({ pressed }) => [styles.chapterStep, darkMode && styles.readerControlDark, chapterIndex >= reader.chapters.length - 1 && styles.chapterStepDisabled, darkMode && chapterIndex >= reader.chapters.length - 1 && styles.chapterStepDisabledDark, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.chapterStep, { backgroundColor: theme.control }, chapterIndex >= reader.chapters.length - 1 && styles.chapterStepDisabled, darkMode && chapterIndex >= reader.chapters.length - 1 && styles.chapterStepDisabledDark, pressed && styles.pressed]}
                 onPress={() => void goChapter(chapterIndex + 1)}
                 disabled={chapterIndex >= reader.chapters.length - 1 || chapterBusy || closing}
               >
-                <Text style={[styles.chapterStepText, darkMode && styles.textDarkSecondary]}>下一章</Text>
-                <Text style={[styles.chapterStepGlyph, darkMode && styles.textDarkSecondary]}>›</Text>
+                <Text style={[styles.chapterStepText, { color: theme.controlText }]}>下一章</Text>
+                <Text style={[styles.chapterStepGlyph, { color: theme.controlText }]}>›</Text>
               </Pressable>
           </View>
         </View>
       ) : (
         <View pointerEvents="none" style={styles.readerMinimalFooter}>
-          <Text style={[styles.readerClockBadge, darkMode && styles.readerClockBadgeDark]}>{readerClock}</Text>
+          <Text style={[styles.readerClockBadge, { backgroundColor: theme.badgeBackground, color: theme.badgeText }]}>
+            {useDiscretePaging && discretePages.length > 0
+              ? `第 ${clampPageIndex(discretePageIndex, discretePages.length) + 1}/${discretePages.length} 页 · ${formatImmersiveProgress(chapterIndex, reader.chapters.length)}`
+              : formatImmersiveProgress(chapterIndex, reader.chapters.length)}
+          </Text>
+          <Text style={[styles.readerClockBadge, { backgroundColor: theme.badgeBackground, color: theme.badgeText }]}>{readerClock}</Text>
         </View>
       )}
       <ReaderDirectoryModal
@@ -812,8 +1132,23 @@ export default function ReaderScreen({
         chapterIndex={chapterIndex}
         chapterBusy={chapterBusy}
         darkMode={darkMode}
+        theme={theme}
+        bookmarks={bookmarks}
         onClose={() => setShowDirectory(false)}
         onSelectChapter={(index) => { void goChapter(index); }}
+        onSelectBookmark={(bookmark) => {
+          void goChapter(bookmark.chapterIndex, false, { scrollY: bookmark.scrollY, textOffset: bookmark.textOffset });
+        }}
+        onDeleteBookmark={(id) => { void handleDeleteBookmark(id); }}
+      />
+      <ReaderSearchModal
+        visible={showSearch}
+        reader={reader}
+        theme={theme}
+        onClose={() => setShowSearch(false)}
+        onSelectHit={(hit: BookSearchHit) => {
+          void goChapter(hit.chapterIndex, false, { textOffset: hit.textOffset });
+        }}
       />
       <ReaderSettingsModal
         visible={showReaderSettings}

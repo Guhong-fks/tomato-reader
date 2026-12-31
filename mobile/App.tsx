@@ -9,7 +9,7 @@ import {
   Alert,
   View,
 } from 'react-native';
-import { type BookFormat, type Chapter } from './src/epub';
+import { extractEpubCover, type BookFormat, type Chapter } from './src/epub';
 import { openBookReader, deleteBookReaderIndex, type BookReaderChapter, type BookReaderSession } from './src/bookReader';
 import ReaderScreen from './src/ReaderScreen';
 import PdfReaderScreen from './src/PdfReaderScreen';
@@ -21,14 +21,20 @@ import { createLocalId } from './src/id';
 import { cleanupPdfImportStaging, importPdfToLibrary } from './src/pdfImport';
 import { deletePdfPageCache } from './src/pdfPageCache';
 import {
+  applyLibraryBackup,
   defaultReaderPreferences,
-  loadBooks,
+  exportLibrarySnapshot,
+  loadAppSetting,
   loadPdfProgress,
   loadProgress,
   loadReaderPreferences,
+  loadShelfBooks,
   loadTomatoChapterIds,
+  persistAppSetting,
   persistBook,
   persistOnlineBook,
+  persistPdfProgress,
+  persistProgress,
   renameBookInLibrary,
   removeBookFromLibrary,
   saveTomatoBookSource,
@@ -36,12 +42,14 @@ import {
   type Progress,
   type ReaderPreferences,
 } from './src/libraryRepository';
+import { formatBackupFileName, parseLibraryBackup } from './src/libraryBackup';
+import { formatBatchImportSummary, importLocalAssetBatch, type LocalImportAsset } from './src/localImport';
 import { appendTomatoChapters, chaptersAfterSaved, recoverTomatoUpdates } from './src/tomatoDownload';
-import { getBookChapters, searchBooks, type RemoteChapter } from './src/tomatoApi';
+import { getBookCatalog, getBookChapters, searchBooks, type RemoteChapter } from './src/tomatoApi';
 import { WebPageWorker } from './src/WebNovelBrowser';
 import { useDownloadTasks } from './src/useDownloadTasks';
 import NetworkImportScreen from './src/NetworkImportScreen';
-import ShelfScreen from './src/ShelfScreen';
+import ShelfScreen, { type ShelfSortMode } from './src/ShelfScreen';
 
 type Screen =
   | { kind: 'shelf' }
@@ -54,6 +62,7 @@ type Screen =
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'shelf' });
   const [books, setBooks] = useState<Book[]>([]);
+  const [shelfSortMode, setShelfSortMode] = useState<ShelfSortMode>('lastRead');
   const [showUpdateCenter, setShowUpdateCenter] = useState(false);
   const [readerPreferences, setReaderPreferences] = useState<ReaderPreferences>(defaultReaderPreferences);
   const [busy, setBusy] = useState(false);
@@ -69,7 +78,11 @@ export default function App() {
   const onlineReaderController = useRef<AbortController | null>(null);
   const updatePauseRequested = useRef(false);
 
-  const refresh = useCallback(async () => setBooks(await loadBooks()), []);
+  const refresh = useCallback(async () => setBooks(await loadShelfBooks()), []);
+  const handleShelfSortModeChange = useCallback((mode: ShelfSortMode) => {
+    setShelfSortMode(mode);
+    void persistAppSetting('shelf_sort_mode', mode).catch(() => {});
+  }, []);
   const renameBook = async (book: Book, title: string) => {
     await renameBookInLibrary(book.id, title);
     await refresh();
@@ -102,14 +115,17 @@ export default function App() {
   useEffect(() => {
     cleanupPdfImportStaging();
     const initializeBooks = async () => {
-      const loaded = await loadBooks();
+      const loaded = await loadShelfBooks();
       await recoverTomatoUpdates(loaded);
       setBooks(loaded);
       await restoreTasks(loaded);
     };
-    Promise.all([initializeBooks(), loadReaderPreferences()])
-      .then(([, preferences]) => {
+    Promise.all([initializeBooks(), loadReaderPreferences(), loadAppSetting('shelf_sort_mode')])
+      .then(([, preferences, savedSort]) => {
         setReaderPreferences(preferences);
+        if (savedSort === 'lastRead' || savedSort === 'recent' || savedSort === 'title') {
+          setShelfSortMode(savedSort);
+        }
       })
       .catch((e: unknown) => setError(message(e)))
       .finally(() => setLoading(false));
@@ -141,6 +157,10 @@ export default function App() {
                   if (book.readingMode !== 'online') {
                     const file = new File(book.uri);
                     if (file.exists) file.delete();
+                  }
+                  if (book.coverUri) {
+                    const coverFile = new File(book.coverUri);
+                    if (coverFile.exists) coverFile.delete();
                   }
                 } catch (fileError) {
                   setError(`书籍已从书架移除，但本地文件清理失败：${message(fileError)}`);
@@ -240,21 +260,12 @@ export default function App() {
     setBookUpdateProgress('正在安全暂停…');
   };
 
-  const importBook = async () => {
-    setError('');
-    const importStartedAt = Date.now();
+  const importSingleAsset = async (asset: LocalImportAsset, importStartedAt: number) => {
     let stored: File | undefined;
+    let coverFile: File | undefined;
     let savedToShelf = false;
     let localId = '';
     try {
-      const picked = await DocumentPicker.getDocumentAsync({
-        type: ['application/epub+zip', 'application/zip', 'text/plain', 'application/pdf'],
-        copyToCacheDirectory: false,
-      });
-      if (picked.canceled) return;
-      const asset = picked.assets[0];
-      if (!asset) return;
-      setBusy(true);
       const name = asset.name || 'book.txt';
       const isPdfCandidate = name.toLowerCase().endsWith('.pdf') || asset.mimeType === 'application/pdf';
       if (isPdfCandidate) {
@@ -262,17 +273,10 @@ export default function App() {
         const imported = await importPdfToLibrary({
           sourceUri: asset.uri,
           fileName: name,
-          declaredSize: asset.size,
+          declaredSize: asset.size ?? undefined,
         });
         savedToShelf = imported.savedToShelf;
-        try {
-          await refresh();
-        } catch (refreshError) {
-          setError(`PDF 已保存到书架，但刷新列表失败：${message(refreshError)}`);
-          return;
-        }
-        await openBook(imported.book);
-        return;
+        return { book: imported.book };
       }
 
       const format: BookFormat = name.toLowerCase().endsWith('.epub') ? 'epub' : 'txt';
@@ -296,16 +300,115 @@ export default function App() {
       const indexStartedAt = Date.now();
       const reader = await openBookReader(provisional);
       readerBenchmark('index-ready', { format, fileBytes, chapterCount: reader.chapters.length, durationMs: Date.now() - indexStartedAt, source: 'import' });
-      const book: Book = { ...provisional, title: reader.title || provisional.title, chapterCount: reader.chapters.length };
+      let coverUri: string | undefined;
+      if (format === 'epub') {
+        try {
+          const extractedCover = await extractEpubCover(stored);
+          if (extractedCover) {
+            const coverDir = new Directory(Paths.document, 'books', 'covers');
+            coverDir.create({ idempotent: true, intermediates: true });
+            coverFile = new File(coverDir, `${localId}.${extractedCover.extension}`);
+            coverFile.create({ overwrite: true, intermediates: true });
+            coverFile.write(extractedCover.bytes);
+            coverUri = coverFile.uri;
+          }
+        } catch { /* Optional cover extraction must never block EPUB import. */ }
+      }
+      const book: Book = {
+        ...provisional,
+        title: reader.title || provisional.title,
+        chapterCount: reader.chapters.length,
+        ...(coverUri ? { coverUri } : {}),
+      };
       await persistBook(book);
       savedToShelf = true;
-      await refresh();
-      await openBook(book, reader);
-    } catch (e) {
+      return { book, reader };
+    } catch (error) {
       if (!savedToShelf) {
         try { if (stored?.exists) stored.delete(); } catch { /* Preserve the import error. */ }
+        try { if (coverFile?.exists) coverFile.delete(); } catch { /* Preserve the import error. */ }
         if (localId) { try { deleteBookReaderIndex(localId); } catch { /* Index data is disposable. */ } }
       }
+      throw error;
+    }
+  };
+
+  const convertOnlineBookToOffline = async (book: Book) => {
+    if (book.readingMode !== 'online' || !book.officialBookId) return;
+    const existingTask = downloadTasks.find((task) => task.officialBookId === book.officialBookId);
+    if (existingTask) {
+      if (existingTask.status === 'paused') {
+        await resumeDownloadTask(existingTask, false);
+        Alert.alert('已继续转离线下载', `《${book.title}》正在继续下载。`);
+      } else {
+        Alert.alert('已在下载队列中', `《${book.title}》正在下载或排队中，请从书架查看进度。`);
+      }
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const catalog = await getBookCatalog(book.officialBookId);
+      if (!catalog.chapters.length) throw new Error('未能获取到该书的可下载章节目录');
+      const queued = await enqueueDownloadTask({
+        title: book.title,
+        officialBookId: book.officialBookId,
+        ...(catalog.sourceName ? { sourceName: catalog.sourceName } : {}),
+        chapters: catalog.chapters,
+        firstChapterNumber: 1,
+        replaceBookId: book.id,
+      });
+      if (queued) {
+        Alert.alert('已开始转离线下载', `共 ${catalog.chapters.length} 章。下载完成后将自动继承当前阅读进度并替换书架上的在线条目。`);
+      }
+    } catch (e) {
+      setError(`转离线失败：${message(e)}`);
+      Alert.alert('转离线失败', message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importBook = async () => {
+    setError('');
+    const importStartedAt = Date.now();
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/epub+zip', 'application/zip', 'text/plain', 'application/pdf'],
+        copyToCacheDirectory: false,
+        multiple: true,
+      });
+      if (picked.canceled || !picked.assets.length) return;
+      setBusy(true);
+      const summary = await importLocalAssetBatch(picked.assets, (asset) => importSingleAsset(asset, importStartedAt));
+      if (picked.assets.length === 1) {
+        if (summary.succeeded.length === 1) {
+          const single = summary.succeeded[0];
+          try {
+            await refresh();
+          } catch (refreshError) {
+            setError(`书籍已保存到书架，但刷新列表失败：${message(refreshError)}`);
+            return;
+          }
+          await openBook(single.book, single.reader);
+          return;
+        }
+        const reason = summary.failed[0]?.reason ?? '导入失败';
+        setError(reason);
+        Alert.alert('导入失败', reason);
+        return;
+      }
+      if (summary.succeeded.length > 0) {
+        try {
+          await refresh();
+        } catch (refreshError) {
+          setError(`部分书籍已保存到书架，但刷新列表失败：${message(refreshError)}`);
+        }
+      }
+      const report = formatBatchImportSummary(summary);
+      if (summary.succeeded.length === 0) setError(report.body);
+      Alert.alert(report.title, report.body);
+    } catch (e) {
       setError(message(e));
       Alert.alert('导入失败', message(e));
     } finally {
@@ -321,6 +424,68 @@ export default function App() {
     ]);
   };
 
+  const exportBackupFile = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const targetDir = await Directory.pickDirectoryAsync();
+      const snapshot = await exportLibrarySnapshot();
+      const fileName = formatBackupFileName(snapshot.exportedAt);
+      const outputFile = targetDir.createFile(fileName, 'application/json');
+      outputFile.write(JSON.stringify(snapshot, null, 2));
+      Alert.alert(
+        '备份已导出',
+        `已保存为 ${fileName}\n包含 ${snapshot.books.length} 本书元数据、${snapshot.readingProgress.length + snapshot.pdfProgress.length} 条阅读进度、${snapshot.bookmarks.length} 条书签及阅读偏好。`,
+      );
+    } catch (e) {
+      const detail = message(e);
+      if (!/cancel/i.test(detail)) {
+        setError(`导出备份失败：${detail}`);
+        Alert.alert('导出备份失败', detail);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreBackupFile = async () => {
+    setError('');
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/plain'],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets[0]) return;
+      setBusy(true);
+      const rawJson = await new File(picked.assets[0].uri).text();
+      const backup = parseLibraryBackup(rawJson);
+      const report = await applyLibraryBackup(backup);
+      await refresh();
+      setReaderPreferences(await loadReaderPreferences());
+      const missingNotice = report.missingLocalBooks.length
+        ? `\n\n以下 ${report.missingLocalBooks.length} 本本地书籍文件不在当前设备，未写入空记录（重新导入原文件后再次恢复即可匹配进度）：\n· ${report.missingLocalBooks.slice(0, 5).join('\n· ')}${report.missingLocalBooks.length > 5 ? `\n· 其余 ${report.missingLocalBooks.length - 5} 本` : ''}`
+        : '';
+      Alert.alert(
+        '备份恢复完成',
+        `匹配书架书籍 ${report.matchedBooks} 本，恢复在线书 ${report.restoredOnlineBooks} 本，同步进度 ${report.restoredProgress} 条，恢复书签 ${report.restoredBookmarks} 条，已同步阅读偏好。${missingNotice}`,
+      );
+    } catch (e) {
+      const detail = message(e);
+      setError(`恢复备份失败：${detail}`);
+      Alert.alert('恢复备份失败', detail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openBackupOptions = () => {
+    Alert.alert('数据备份与恢复', '导出或恢复书架元数据、阅读进度、书签与阅读偏好（不含本地大文件本身）', [
+      { text: '取消', style: 'cancel' },
+      { text: '导出 JSON 备份', onPress: () => void exportBackupFile() },
+      { text: '从 JSON 恢复', onPress: () => void restoreBackupFile() },
+    ]);
+  };
+
   const openBook = async (book: Book, preparedReader?: BookReaderSession) => {
     setBusy(true);
     setError('');
@@ -332,6 +497,7 @@ export default function App() {
       try {
         const opened = await openOnlineShelfBook(book, controller.signal);
         if (controller.signal.aborted) return;
+        void persistProgress(book.id, opened.initialProgress).catch(() => {});
         setScreen({ kind: 'reader', readerSource: 'online', book, ...opened });
       } catch (e) {
         if (!controller.signal.aborted) {
@@ -352,6 +518,7 @@ export default function App() {
         const pdfProgress = await loadPdfProgress(book.id);
         const pageCount = Math.max(1, book.chapterCount || pdfProgress.pageCount || 1);
         const initialPageIndex = Math.max(0, Math.min(pageCount - 1, pdfProgress.pageIndex));
+        void persistPdfProgress(book.id, { pageIndex: initialPageIndex, pageCount }).catch(() => {});
         setScreen({ kind: 'pdf-reader', book, initialPageIndex, pageCount });
       } catch (e) {
         setError(message(e));
@@ -371,8 +538,10 @@ export default function App() {
       const textOffset = reader.loadNextTextWindow ? (progress.textOffset ?? 0) : 0;
       const initialChapter = await reader.loadChapter(chapterIndex, textOffset);
       readerBenchmark('chapter-ready', { bookId: book.id, chapterIndex, textChars: initialChapter.text.length, durationMs: Date.now() - indexReadyAt });
+      const initialProgress = { chapterIndex, scrollY: textOffset > 0 ? 0 : progress.scrollY, textOffset };
+      void persistProgress(book.id, initialProgress).catch(() => {});
       setScreen({ kind: 'reader', readerSource: 'local', book, reader,
-        initialProgress: { chapterIndex, scrollY: textOffset > 0 ? 0 : progress.scrollY, textOffset }, initialChapter });
+        initialProgress, initialChapter });
     } catch (e) {
       setError(message(e));
       Alert.alert('打开失败', message(e));
@@ -403,14 +572,18 @@ export default function App() {
         deletingBookId={deletingBookId}
         updatingBookId={updatingBookId}
         updatePausePending={updatePausePending}
+        initialSortMode={shelfSortMode}
+        onSortModeChange={handleShelfSortModeChange}
         isTaskActive={isTaskActive}
         onOpenImport={openBookImportOptions}
         onOpenUpdates={() => setShowUpdateCenter(true)}
+        onOpenBackup={openBackupOptions}
         onOpenBook={(book) => void openBook(book)}
         onPauseBookUpdate={pauseBookUpdate}
         onCheckBookUpdates={(book) => void checkBookUpdates(book)}
         onDeleteBook={confirmDeleteBook}
         onRenameBook={renameBook}
+        onConvertOnlineBook={(book) => void convertOnlineBookToOffline(book)}
         onPauseDownloadTask={pauseDownloadTask}
         onResumeDownloadTask={resumeDownloadTask}
         onDiscardDownloadTask={discardDownloadTask}
@@ -431,6 +604,9 @@ export default function App() {
             await persistOnlineBook({ ...screen.book, chapterCount: screen.reader.chapters.length });
             await refresh();
           } : undefined}
+          onConvertToOffline={screen.readerSource === 'online' ? () => {
+            void convertOnlineBookToOffline(screen.book);
+          } : undefined}
           error={error}
           onClose={() => {
             if (screen.readerSource === 'online') {
@@ -440,6 +616,7 @@ export default function App() {
             }
             setScreen({ kind: 'shelf' });
             setError('');
+            void refresh().catch(() => {});
           }}
           onError={setError}
           onPreferencesChange={setReaderPreferences}
@@ -450,9 +627,12 @@ export default function App() {
           initialPageIndex={screen.initialPageIndex}
           pageCount={screen.pageCount}
           darkMode={readerPreferences.darkMode}
+          keepAwake={readerPreferences.keepAwake}
+          customBrightness={readerPreferences.customBrightness}
           onClose={() => {
             setScreen({ kind: 'shelf' });
             setError('');
+            void refresh().catch(() => {});
           }}
           onError={setError}
         />

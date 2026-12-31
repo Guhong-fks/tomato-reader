@@ -29,7 +29,7 @@ function harness({ streaming = false, scrollY = 1600, textOffset = 0, chapterInd
     const result = { exports: {} }; cache.set(name, result);
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src', name), 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
-    }).outputText, { exports: result.exports, module: result, Date, Error, Promise,
+    }).outputText, { exports: result.exports, module: result, Date, Error, Math, Number, Promise,
       setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout: (id) => timers.delete(id),
       setInterval: () => 0, clearInterval() {},
       require(id) {
@@ -43,10 +43,16 @@ function harness({ streaming = false, scrollY = 1600, textOffset = 0, chapterInd
           BackHandler: { addEventListener: (_, fn) => { listeners.back = fn; return { remove() {} }; } },
         };
         if (id === 'react-native-safe-area-context') return { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) };
-        if (id === './libraryRepository') return { persistProgress: async (_id, progress) => writes.push({ ...progress }) };
+        if (id === './libraryRepository') return {
+          persistProgress: async (_id, progress) => writes.push({ ...progress }),
+          loadBookmarks: async () => [],
+          saveBookmark: async () => {},
+          deleteBookmark: async () => {},
+        };
         if (id === './appStyles') return { styles: {} };
         if (id === './readerBenchmark') return { readerBenchmark() {} };
-        if (id === './ReaderDirectoryModal' || id === './ReaderSettingsModal') return { default: () => null };
+        if (id === './useReaderHardware') return { useReaderHardware() {} };
+        if (id === './ReaderDirectoryModal' || id === './ReaderSettingsModal' || id === './ReaderSearchModal') return { default: () => null };
         return load(id.replace('./', '') + '.ts');
       },
     });

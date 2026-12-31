@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import {
+  deleteWebBookmark,
+  loadWebBookmarks,
+  saveWebBookmark,
+  type WebBookmark,
+} from './libraryRepository';
 import { canonicalWebUrl } from './webNovelParser';
 import { decodeWebPageSnapshot, readySnapshotScript, registerWebPageLoader, type WebPageSnapshot } from './webPageSession';
 
@@ -91,6 +97,11 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
   const [uri, setUri] = useState('https://www.bing.com/');
   const [navigationRevision, setNavigationRevision] = useState(0);
   const [address, setAddress] = useState(uri);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
+  const [pageTitle, setPageTitle] = useState('');
+  const [webBookmarks, setWebBookmarks] = useState<WebBookmark[]>([]);
+  const [showBookmarks, setShowBookmarks] = useState(false);
   const [loading, setLoading] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [error, setError] = useState('');
@@ -98,8 +109,9 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
   const capture = useRef<{ id: string; url: string; cleanup: () => void } | null>(null);
   const inspectionController = useRef<AbortController | null>(null);
   const visibleBefore = useRef(false);
+
   const open = useCallback((url: string) => { try { const canonical = canonicalWebUrl(url); Keyboard.dismiss();
-    setUri(canonical); setNavigationRevision((value) => value + 1); setAddress(canonical); setError(''); }
+    setUri(canonical); setNavigationRevision((value) => value + 1); setAddress(canonical); setError(''); setShowBookmarks(false); }
     catch (error) { setError(error instanceof Error ? error.message : '网址无效'); } }, []);
   const search = useCallback((engine: 'bing' | 'baidu') => {
     const keyword = query.trim();
@@ -107,19 +119,65 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
     open(engine === 'bing' ? `https://www.bing.com/search?q=${encodeURIComponent(searchText)}`
       : `https://www.baidu.com/s?wd=${encodeURIComponent(searchText)}`);
   }, [open, query]);
+
   useEffect(() => {
     if (visible && !visibleBefore.current) {
       if (/^https?:\/\//i.test(query)) open(query); else search('bing');
+      if (typeof loadWebBookmarks === 'function') {
+        void Promise.resolve(loadWebBookmarks())
+          .then((loaded) => { if (Array.isArray(loaded)) setWebBookmarks(loaded); })
+          .catch(() => {});
+      }
     }
     visibleBefore.current = visible;
     if (!visible && capture.current) { capture.current.cleanup(); capture.current = null; setInspecting(false); }
+    if (!visible) setShowBookmarks(false);
   }, [open, query, search, visible]);
   useEffect(() => () => { if (capture.current) capture.current.cleanup(); inspectionController.current?.abort(); }, []);
+
   const close = () => {
     inspectionController.current?.abort(); inspectionController.current = null;
     if (capture.current) capture.current.cleanup();
-    capture.current = null; setInspecting(false); onClose();
+    capture.current = null; setInspecting(false); setShowBookmarks(false); onClose();
   };
+
+  const toggleBookmarkCurrent = async () => {
+    try {
+      const canonical = canonicalWebUrl(navigationUrl.current || address);
+      const exists = webBookmarks.some((item) => item.url === canonical);
+      if (exists) {
+        const next = typeof deleteWebBookmark === 'function'
+          ? await deleteWebBookmark(canonical)
+          : webBookmarks.filter((item) => item.url !== canonical);
+        setWebBookmarks(next);
+      } else {
+        const bookmark: WebBookmark = {
+          url: canonical,
+          title: pageTitle.trim() || new URL(canonical).hostname,
+          createdAt: Date.now(),
+        };
+        const next = typeof saveWebBookmark === 'function'
+          ? await saveWebBookmark(bookmark)
+          : [bookmark, ...webBookmarks];
+        setWebBookmarks(next);
+      }
+      setError('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '无法收藏当前网址');
+    }
+  };
+
+  const removeBookmark = async (url: string) => {
+    try {
+      const next = typeof deleteWebBookmark === 'function'
+        ? await deleteWebBookmark(url)
+        : webBookmarks.filter((item) => item.url !== url);
+      setWebBookmarks(next);
+    } catch { /* Ignore bookmark deletion error. */ }
+  };
+
+  const currentBookmarked = webBookmarks.some((item) => item.url === navigationUrl.current);
+
   const inspect = () => {
     if (inspecting) return;
     setError(''); setInspecting(true);
@@ -141,18 +199,80 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
     <View style={styles.browser}>
       <View style={styles.row}>
         <Pressable accessibilityLabel="关闭网页搜索" onPress={close} style={styles.button}><Text>{inspecting ? '取消识别' : '返回应用'}</Text></Pressable>
-        <Text style={styles.title}>网上找书 · 自选来源</Text>
+        <Text style={styles.title} numberOfLines={1}>网上找书 · 自选来源</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={currentBookmarked ? '取消收藏当前网页' : '收藏当前网页'}
+          disabled={inspecting}
+          onPress={() => void toggleBookmarkCurrent()}
+          style={[styles.button, currentBookmarked && styles.buttonActive]}
+        >
+          <Text style={currentBookmarked ? styles.buttonActiveText : undefined}>{currentBookmarked ? '已收藏' : '收藏'}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="打开网页书签"
+          disabled={inspecting}
+          onPress={() => setShowBookmarks((openPanel) => !openPanel)}
+          style={styles.button}
+        >
+          <Text>书签 ({webBookmarks.length})</Text>
+        </Pressable>
       </View>
       <View style={styles.row}>
-        <Pressable disabled={inspecting} onPress={() => search('bing')} style={styles.button}><Text>必应搜索</Text></Pressable>
-        <Pressable disabled={inspecting} onPress={() => search('baidu')} style={styles.button}><Text>百度搜索</Text></Pressable>
-        <Pressable disabled={inspecting} onPress={() => view.current?.goBack()} style={styles.button}><Text>网页后退</Text></Pressable>
+        <Pressable disabled={inspecting} onPress={() => search('bing')} style={styles.button}><Text>必应</Text></Pressable>
+        <Pressable disabled={inspecting} onPress={() => search('baidu')} style={styles.button}><Text>百度</Text></Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="网页后退"
+          disabled={inspecting || !canGoBack}
+          onPress={() => view.current?.goBack()}
+          style={[styles.button, (inspecting || !canGoBack) && styles.buttonDisabled]}
+        >
+          <Text>后退</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="网页前进"
+          disabled={inspecting || !canGoForward}
+          onPress={() => view.current?.goForward()}
+          style={[styles.button, (inspecting || !canGoForward) && styles.buttonDisabled]}
+        >
+          <Text>前进</Text>
+        </Pressable>
       </View>
       <View style={styles.row}>
         <TextInput accessibilityLabel="网页地址" value={address} onChangeText={setAddress} autoCapitalize="none" autoCorrect={false}
           editable={!inspecting} style={styles.address} onSubmitEditing={() => open(address)} returnKeyType="go" />
         <Pressable disabled={inspecting} onPress={() => open(address)} style={styles.button}><Text>前往</Text></Pressable>
       </View>
+      {showBookmarks ? (
+        <View style={styles.bookmarkPanel}>
+          <Text style={styles.bookmarkPanelTitle}>常用书签</Text>
+          <FlatList
+            data={webBookmarks}
+            keyExtractor={(item) => item.url}
+            style={{ maxHeight: 180 }}
+            ListEmptyComponent={<Text style={styles.caption}>暂无网页书签，点击右上角“收藏”即可保存当前站点</Text>}
+            renderItem={({ item }) => (
+              <View style={styles.bookmarkItem}>
+                <Pressable style={{ flex: 1 }} onPress={() => open(item.url)}>
+                  <Text style={styles.bookmarkTitle} numberOfLines={1}>{item.title}</Text>
+                  <Text style={styles.bookmarkUrl} numberOfLines={1}>{item.url}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`删除网页书签 ${item.title}`}
+                  onPress={() => void removeBookmark(item.url)}
+                  style={styles.button}
+                >
+                  <Text>删除</Text>
+                </Pressable>
+              </View>
+            )}
+          />
+        </View>
+      ) : null}
       <Text style={styles.caption}>打开小说章节或目录后识别；阅读模式会提取正文，减少广告和页面导航干扰。</Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {(loading || inspecting) ? <ActivityIndicator color="#b64c3d" /> : null}
@@ -160,10 +280,15 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
         <WebView key={navigationRevision} ref={view} source={{ uri }} javaScriptEnabled domStorageEnabled sharedCookiesEnabled
           originWhitelist={['http://*', 'https://*']} allowFileAccess={false} allowUniversalAccessFromFileURLs={false}
           setSupportMultipleWindows={false} onShouldStartLoadWithRequest={(event) => navigationAllowed(event.url)}
-          onNavigationStateChange={(state) => { if (!capture.current) {
-            navigationUrl.current = state.url;
-            setAddress(state.url);
-          } }}
+          onNavigationStateChange={(state) => {
+            setCanGoBack(Boolean(state.canGoBack));
+            setCanGoForward(Boolean(state.canGoForward));
+            if (typeof state.title === 'string') setPageTitle(state.title);
+            if (!capture.current) {
+              navigationUrl.current = state.url;
+              setAddress(state.url);
+            }
+          }}
           onLoadStart={() => setLoading(true)} onLoadEnd={() => setLoading(false)}
           onError={(event) => { setLoading(false); setError(`网页加载失败：${event.nativeEvent.description}`); }}
           onMessage={async (event) => {
@@ -193,12 +318,20 @@ export default function WebNovelBrowser({ visible, query, onClose, onInspect }: 
 const styles = StyleSheet.create({
   worker: { position: 'absolute', width: 1, height: 1, opacity: 0, left: 0, top: 0, overflow: 'hidden' },
   browser: { flex: 1, paddingTop: 38, paddingBottom: 12, backgroundColor: '#f6f2ec' },
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, gap: 8, marginBottom: 8 },
-  button: { padding: 10, borderRadius: 10, backgroundColor: '#eee3d6' },
-  title: { fontSize: 17, fontWeight: '600', flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, gap: 6, marginBottom: 8 },
+  button: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: '#eee3d6' },
+  buttonActive: { backgroundColor: '#b64c3d' },
+  buttonActiveText: { color: '#fff', fontWeight: '600' },
+  buttonDisabled: { opacity: 0.45 },
+  title: { fontSize: 16, fontWeight: '600', flex: 1 },
   address: { flex: 1, padding: 9, backgroundColor: '#fff', borderRadius: 8, fontSize: 13 },
   caption: { marginHorizontal: 14, marginBottom: 8, fontSize: 12, color: '#786c60' },
   error: { marginHorizontal: 14, marginBottom: 8, color: '#b64c3d', fontSize: 13 },
+  bookmarkPanel: { marginHorizontal: 10, marginBottom: 8, padding: 10, borderRadius: 12, backgroundColor: '#fffdf9', borderWidth: 1, borderColor: '#e8ded2' },
+  bookmarkPanelTitle: { fontSize: 13, fontWeight: '700', color: '#4d392f', marginBottom: 6 },
+  bookmarkItem: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: '#f1e8de' },
+  bookmarkTitle: { fontSize: 12, fontWeight: '600', color: '#3e3028' },
+  bookmarkUrl: { fontSize: 10, color: '#9c8676', marginTop: 2 },
   page: { flex: 1 },
   inspect: { margin: 10, padding: 14, backgroundColor: '#b64c3d', borderRadius: 12, alignItems: 'center' },
   inspectText: { color: '#fff', fontSize: 16, fontWeight: '600' },

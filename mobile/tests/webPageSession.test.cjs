@@ -35,8 +35,13 @@ function browserHarness(component) {
     ...bindings, exports: result.exports, module: result, require(name) {
       if (name === 'react') return react;
       if (name === 'react-native-webview') return { WebView: 'WebView' };
-      if (name === 'react-native') return { ...Object.fromEntries(['ActivityIndicator','Modal','Pressable','Text','TextInput','View'].map((n) => [n,n])),
+      if (name === 'react-native') return { ...Object.fromEntries(['ActivityIndicator','FlatList','Modal','Pressable','Text','TextInput','View'].map((n) => [n,n])),
         StyleSheet: { create: (s) => s }, Keyboard: { dismiss() {} } };
+      if (name === './libraryRepository') return {
+        loadWebBookmarks: async () => [],
+        saveWebBookmark: async (item) => [item],
+        deleteWebBookmark: async () => [],
+      };
       if (name === './webPageSession') return session;
       if (name === './webNovelParser') return { canonicalWebUrl: (url) => new URL(url).href };
       throw new Error(name);

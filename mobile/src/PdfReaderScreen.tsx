@@ -22,6 +22,7 @@ import { File } from 'expo-file-system';
 
 import { invalidatePdfSession, renderPdfPage } from '../modules/pdf-renderer';
 import { loadPdfProgress, persistPdfProgress, type Book } from './libraryRepository';
+import { useReaderHardware } from './useReaderHardware';
 import {
   getPdfPageCacheFile,
   MAX_PDF_MEMORY_ENTRIES,
@@ -34,6 +35,8 @@ type PdfReaderScreenProps = {
   initialPageIndex: number;
   pageCount: number;
   darkMode: boolean;
+  keepAwake?: boolean;
+  customBrightness?: number | null;
   onClose(): void;
   onError(error: string): void;
 };
@@ -63,9 +66,12 @@ export default function PdfReaderScreen({
   initialPageIndex,
   pageCount,
   darkMode,
+  keepAwake = true,
+  customBrightness = null,
   onClose,
   onError,
 }: PdfReaderScreenProps) {
+  useReaderHardware({ keepAwake, customBrightness });
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const safeTopInset = Platform.OS === 'android'

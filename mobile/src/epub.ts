@@ -361,6 +361,56 @@ function readNcxTitles(handle: FileHandle, entries: ReadonlyMap<string, ZipEntry
   return titles;
 }
 
+/** Extracts the declared EPUB cover image (EPUB 3 cover-image or EPUB 2 meta cover) when present and valid. */
+export async function extractEpubCover(
+  file: RandomAccessFile,
+): Promise<{ bytes: Uint8Array; extension: 'jpg' | 'png' } | null> {
+  const handle = file.open(FileMode.ReadOnly);
+  try {
+    const entries = readZipDirectory(handle, file.size);
+    const byPath = new Map(entries.map((entry) => [entry.name, entry]));
+    const containerEntry = byPath.get('META-INF/container.xml');
+    if (!containerEntry) return null;
+    const container = record(parser.parse(strFromU8(readZipEntry(handle, containerEntry))));
+    const rootFile = first(record(record(container.container).rootfiles).rootfile);
+    const opfPath = safeZipPath('', String(record(rootFile)['@_full-path'] ?? ''));
+    if (!opfPath) return null;
+    const opfEntry = byPath.get(opfPath);
+    if (!opfEntry) return null;
+
+    const packageNode = record(record(parser.parse(strFromU8(readZipEntry(handle, opfEntry)))).package);
+    const metadata = record(packageNode.metadata);
+    const manifestItems = toArray(record(packageNode.manifest).item).map(record);
+
+    const metaList = toArray(metadata.meta).map(record);
+    const declaredCoverId = metaList
+      .find((entry) => String(entry['@_name'] ?? '').toLowerCase() === 'cover')
+      ?.['@_content'];
+    const coverId = typeof declaredCoverId === 'string' ? declaredCoverId.trim() : '';
+
+    const coverItem = manifestItems.find((item) => {
+      const properties = String(item['@_properties'] ?? '').split(/\s+/);
+      return properties.includes('cover-image');
+    }) ?? (coverId ? manifestItems.find((item) => String(item['@_id'] ?? '') === coverId) : undefined);
+
+    if (!coverItem) return null;
+    const href = String(coverItem['@_href'] ?? '').trim();
+    if (!href || /^(?:[a-z][a-z\d+.-]*:|[/\\])/i.test(href)) return null;
+    const opfDirectory = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+    const coverPath = safeZipPath(opfDirectory, href);
+    const coverEntry = byPath.get(coverPath);
+    if (!coverEntry || coverEntry.uncompressedSize <= 0 || coverEntry.uncompressedSize > MAX_EPUB_IMAGE_BYTES) return null;
+    const bytes = readZipEntry(handle, coverEntry);
+    const { width, height, mime } = imageDimensions(bytes);
+    if (!width || !height || width * height > MAX_IMAGE_PIXELS) return null;
+    return { bytes, extension: mime === 'image/png' ? 'png' : 'jpg' };
+  } catch {
+    return null;
+  } finally {
+    handle.close();
+  }
+}
+
 /** Indexes EPUB package metadata and chapter names without retaining every body in memory. */
 export async function buildEpubReaderIndex(file: RandomAccessFile, fileName: string): Promise<EpubReaderIndex> {
   const handle = file.open(FileMode.ReadOnly);

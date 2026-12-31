@@ -3,16 +3,31 @@ import { act, cleanup, renderHook } from '@testing-library/react-native';
 
 import { useDownloadTasks } from '../../src/useDownloadTasks';
 import { createLocalId } from '../../src/id';
-import { clearDownloadTask, loadDownloadTasks, persistDownloadTask, type Book, type DownloadTask } from '../../src/libraryRepository';
+import {
+  clearDownloadTask,
+  loadDownloadTasks,
+  persistDownloadTask,
+  transferOnlineBookToLocal,
+  type Book,
+  type DownloadTask,
+} from '../../src/libraryRepository';
 import {
   discardTomatoDownloadFiles,
   downloadTomatoBook,
   savePartialDownloadBook,
 } from '../../src/tomatoDownload';
+import {
+  requestDownloadNotificationPermission,
+  stopDownloadForegroundNotification,
+  updateDownloadForegroundNotification,
+} from '../../modules/download-foreground-service';
 
 jest.mock('../../src/id', () => ({ createLocalId: jest.fn() }));
 jest.mock('../../src/libraryRepository', () => ({
-  clearDownloadTask: jest.fn(), loadDownloadTasks: jest.fn(), persistDownloadTask: jest.fn(),
+  clearDownloadTask: jest.fn(),
+  loadDownloadTasks: jest.fn(),
+  persistDownloadTask: jest.fn(),
+  transferOnlineBookToLocal: jest.fn(),
 }));
 jest.mock('../../src/tomatoDownload', () => {
   class MockDownloadChapterError extends Error {
@@ -76,6 +91,7 @@ beforeEach(() => {
   jest.mocked(loadDownloadTasks).mockResolvedValue([]);
   jest.mocked(persistDownloadTask).mockResolvedValue(undefined);
   jest.mocked(clearDownloadTask).mockResolvedValue(undefined);
+  jest.mocked(transferOnlineBookToLocal).mockResolvedValue(undefined);
   jest.mocked(discardTomatoDownloadFiles).mockResolvedValue(undefined);
   jest.mocked(downloadTomatoBook).mockImplementation((input) => {
     const transfer = deferred<Awaited<ReturnType<typeof downloadTomatoBook>>>();
@@ -332,6 +348,25 @@ describe('useDownloadTasks with the real React scheduler', () => {
         { id: 'beta~c3', title: '第三章', sourceBookId: 'beta~book', sourceName: '新源' },
       ],
     }));
+  });
+
+  test('completing an online-to-offline task transfers progress and removes the online shelf row', async () => {
+    const settings = options();
+    const { result } = await renderHook(() => useDownloadTasks(settings));
+    await act(async () => {
+      await result.current.enqueueDownloadTask({
+        ...input('online-book'),
+        replaceBookId: 'web~online-id',
+      });
+    });
+    expect(requestDownloadNotificationPermission).toHaveBeenCalledTimes(1);
+    expect(updateDownloadForegroundNotification).toHaveBeenCalledWith(expect.objectContaining({
+      title: '正在下载《online-book》',
+    }));
+    await act(async () => { transfers.get('new-1')!.resolve({ book: book('new-1') }); });
+    expect(transferOnlineBookToLocal).toHaveBeenCalledWith('web~online-id', 'new-1');
+    expect(clearDownloadTask).toHaveBeenCalledWith('new-1');
+    expect(stopDownloadForegroundNotification).toHaveBeenCalled();
   });
 
   test('the run entry atomically reserves even a retired-source task while its pause is persisted', async () => {

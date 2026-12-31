@@ -2,7 +2,7 @@
   "expo": {
     "name": "番茄阅读器",
     "slug": "tomato-novel-reader",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",

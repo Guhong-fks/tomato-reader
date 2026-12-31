@@ -317,8 +317,8 @@ describe('ReaderScreen shelf actions', () => {
     expect(screen.getByText('阅读设置')).toBeTruthy();
     await fireEvent.press(screen.getByRole('switch', { name: '深色模式' }));
 
-    expect(props.onPreferencesChange).toHaveBeenCalledWith({ ...defaultReaderPreferences, darkMode: true });
-    expect(persistReaderPreferences).toHaveBeenCalledWith({ ...defaultReaderPreferences, darkMode: true });
+    expect(props.onPreferencesChange).toHaveBeenCalledWith({ ...defaultReaderPreferences, darkMode: true, theme: 'dark' });
+    expect(persistReaderPreferences).toHaveBeenCalledWith({ ...defaultReaderPreferences, darkMode: true, theme: 'dark' });
     await fireEvent.press(screen.getByText('完成'));
     expect(screen.queryByText('按你的习惯调整阅读体验')).toBeNull();
   });

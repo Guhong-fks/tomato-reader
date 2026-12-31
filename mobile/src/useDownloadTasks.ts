@@ -5,11 +5,17 @@ import {
   clearDownloadTask,
   loadDownloadTasks,
   persistDownloadTask,
+  transferOnlineBookToLocal,
   type Book,
   type DownloadTask,
   type DownloadTaskFailure,
 } from './libraryRepository';
 import { MAX_CONCURRENT_DOWNLOAD_TASKS, selectRunnableDownloadTasks } from './downloadTaskQueue';
+import {
+  requestDownloadNotificationPermission,
+  stopDownloadForegroundNotification,
+  updateDownloadForegroundNotification,
+} from '../modules/download-foreground-service';
 import {
   DownloadChapterError,
   discardTomatoDownloadFiles,
@@ -27,7 +33,7 @@ type UseDownloadTasksOptions = {
   onCompletedOpen?(book: Book): void;
 };
 
-type NewDownloadTask = Pick<DownloadTask, 'title' | 'officialBookId' | 'sourceName' | 'chapters' | 'firstChapterNumber'>;
+type NewDownloadTask = Pick<DownloadTask, 'title' | 'officialBookId' | 'sourceName' | 'chapters' | 'firstChapterNumber' | 'replaceBookId'>;
 
 export function useDownloadTasks(options: UseDownloadTasksOptions) {
   const [downloadTasks, setDownloadTasks] = useState<DownloadTask[]>([]);
@@ -35,9 +41,38 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
   const downloadTasksRef = useRef<DownloadTask[]>([]);
   const pendingDownloadTasks = useRef(new Map<string, DownloadTask>());
   const downloadControllers = useRef(new Map<string, AbortController>());
+  const activeTransferProgress = useRef(new Map<string, { title: string; completed: number; total: number; detail: string }>());
+  const lastNotificationSyncAt = useRef(0);
+  const notificationPermissionAsked = useRef(false);
   const openWhenDownloadCompletes = useRef(new Set<string>());
   const optionsRef = useRef(options);
   optionsRef.current = options;
+
+  const syncForegroundNotification = useCallback((force = false) => {
+    const active = [...activeTransferProgress.current.values()];
+    if (!active.length) {
+      lastNotificationSyncAt.current = 0;
+      void stopDownloadForegroundNotification();
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - lastNotificationSyncAt.current < 800) return;
+    lastNotificationSyncAt.current = now;
+    const completed = active.reduce((sum, item) => sum + item.completed, 0);
+    const total = active.reduce((sum, item) => sum + item.total, 0);
+    const title = active.length === 1
+      ? `正在下载《${active[0].title}》`
+      : `正在下载 ${active.length} 本小说`;
+    const detail = active.length === 1
+      ? active[0].detail || `已完成 ${completed}/${total} 章`
+      : `总进度 ${completed}/${total} 章`;
+    void updateDownloadForegroundNotification({ title, detail, completed, total });
+  }, []);
+
+  useEffect(() => () => {
+    activeTransferProgress.current.clear();
+    void stopDownloadForegroundNotification();
+  }, []);
 
   const updateDownloadTasks = useCallback((update: DownloadTask[] | ((current: DownloadTask[]) => DownloadTask[])) => {
     const next = typeof update === 'function' ? update(downloadTasksRef.current) : update;
@@ -98,6 +133,18 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       optionsRef.current.setNetworkImportError('');
       optionsRef.current.setError('');
       await persistDownloadTask(running);
+      if (!notificationPermissionAsked.current) {
+        notificationPermissionAsked.current = true;
+        void requestDownloadNotificationPermission();
+      }
+      const activeChapterTotal = task.chapters.filter((chapter) => !chapter.skipped).length || task.chapters.length;
+      activeTransferProgress.current.set(task.outputBookId, {
+        title: task.title,
+        completed: trackedCompletedCount,
+        total: activeChapterTotal,
+        detail: `准备下载（${trackedCompletedCount}/${activeChapterTotal} 章）`,
+      });
+      syncForegroundNotification(true);
       const { book } = await downloadTomatoBook({
         title: task.title,
         officialBookId: task.officialBookId,
@@ -108,12 +155,22 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
         onProgress: (progress) => setDownloadProgress((current) => ({ ...current, [task.outputBookId]: progress })),
         onProgressDetail: (detail) => {
           trackedCompletedCount = detail.completedCount;
+          activeTransferProgress.current.set(task.outputBookId, {
+            title: task.title,
+            completed: detail.completedCount,
+            total: detail.totalCount,
+            detail: detail.message,
+          });
+          syncForegroundNotification(false);
           updateDownloadTasks((current) => current.map((item) => item.outputBookId === task.outputBookId
             && item.completedCount !== detail.completedCount
             ? { ...item, completedCount: detail.completedCount }
             : item));
         },
       });
+      if (task.replaceBookId && typeof transferOnlineBookToLocal === 'function') {
+        await transferOnlineBookToLocal(task.replaceBookId, book.id);
+      }
       await clearDownloadTask(task.outputBookId);
       removeDownloadTaskState(task.outputBookId);
       await optionsRef.current.refresh();
@@ -151,6 +208,8 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
       if (downloadControllers.current.get(task.outputBookId) === controller) {
         downloadControllers.current.delete(task.outputBookId);
       }
+      activeTransferProgress.current.delete(task.outputBookId);
+      syncForegroundNotification(true);
       updateDownloadTasks((current) => [...current]);
       setDownloadProgress((current) => {
         const next = { ...current };
@@ -158,7 +217,7 @@ export function useDownloadTasks(options: UseDownloadTasksOptions) {
         return next;
       });
     }
-  }, [removeDownloadTaskState, updateDownloadTaskState, updateDownloadTasks]);
+  }, [removeDownloadTaskState, syncForegroundNotification, updateDownloadTaskState, updateDownloadTasks]);
 
   const enqueueDownloadTask = useCallback(async (input: NewDownloadTask) => {
     let pendingTaskId: string | undefined;

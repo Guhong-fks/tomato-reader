@@ -20,21 +20,24 @@ function loadRepository(db) {
       return adapter.withTransactionAsync(() => action(adapter));
     },
   };
-  const sourcePath = path.join(__dirname, '../src/libraryRepository.ts');
-  const code = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const result = { exports: {} };
-  vm.runInNewContext(code, {
-    exports: result.exports,
-    module: result,
-    require(id) {
-      if (id === 'expo-sqlite') return { openDatabaseAsync: async () => adapter };
-      return require(id);
-    },
-    Date, Error, Number, JSON, Set, String,
+  const loadTs = (filePath, req) => {
+    const code = ts.transpileModule(fs.readFileSync(filePath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const result = { exports: {} };
+    vm.runInNewContext(code, {
+      exports: result.exports,
+      module: result,
+      require: req,
+      Date, Error, Math, Map, Number, JSON, Set, String,
+    });
+    return result.exports;
+  };
+  return loadTs(path.join(__dirname, '../src/libraryRepository.ts'), (id) => {
+    if (id === 'expo-sqlite') return { openDatabaseAsync: async () => adapter };
+    if (id === './libraryBackup') return loadTs(path.join(__dirname, '../src/libraryBackup.ts'), (dep) => require(dep));
+    return require(id);
   });
-  return result.exports;
 }
 
 async function withLegacyTask(task, run) {

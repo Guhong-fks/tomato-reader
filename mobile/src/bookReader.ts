@@ -51,6 +51,93 @@ export type BookReaderChapter = Chapter & {
   textDone?: boolean;
 };
 
+export type BookSearchHit = {
+  id: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  snippet: string;
+  textOffset: number;
+};
+
+const DEFAULT_MAX_SEARCH_HITS = 60;
+const MAX_STREAM_WINDOWS_PER_CHAPTER = 200;
+
+function extractSearchSnippet(text: string, matchIndex: number, queryLength: number): string {
+  const start = Math.max(0, matchIndex - 24);
+  const end = Math.min(text.length, matchIndex + queryLength + 42);
+  const prefix = start > 0 ? '…' : '';
+  const suffix = end < text.length ? '…' : '';
+  return `${prefix}${text.slice(start, end).replace(/\s+/g, ' ').trim()}${suffix}`;
+}
+
+/**
+ * Scans a local BookReaderSession sequentially for keyword matches.
+ * Yields periodically and honors AbortSignal so large TXT files stay responsive.
+ */
+export async function searchBookChapters(
+  session: BookReaderSession,
+  rawQuery: string,
+  options: {
+    signal?: AbortSignal;
+    maxHits?: number;
+    onProgress?(checked: number, total: number): void;
+  } = {},
+): Promise<BookSearchHit[]> {
+  const query = rawQuery.trim();
+  if (!query) return [];
+  const lowerQuery = query.toLocaleLowerCase();
+  const maxHits = Math.max(1, options.maxHits ?? DEFAULT_MAX_SEARCH_HITS);
+  const hits: BookSearchHit[] = [];
+  const total = session.chapters.length;
+
+  const scanChunk = (chapterIndex: number, chapterTitle: string, text: string, baseOffset: number) => {
+    const lowerText = text.toLocaleLowerCase();
+    let searchFrom = 0;
+    while (hits.length < maxHits) {
+      const found = lowerText.indexOf(lowerQuery, searchFrom);
+      if (found < 0) break;
+      hits.push({
+        id: `${chapterIndex}:${baseOffset}:${found}`,
+        chapterIndex,
+        chapterTitle,
+        snippet: extractSearchSnippet(text, found, query.length),
+        textOffset: baseOffset,
+      });
+      searchFrom = found + Math.max(1, lowerQuery.length);
+    }
+  };
+
+  for (let chapterIndex = 0; chapterIndex < total; chapterIndex += 1) {
+    if (options.signal?.aborted || hits.length >= maxHits) break;
+    const chapterTitle = session.chapters[chapterIndex].title;
+    const loaded = await session.loadChapter(chapterIndex);
+    if (options.signal?.aborted) break;
+    scanChunk(chapterIndex, loaded.title || chapterTitle, loaded.text, loaded.startTextOffset ?? 0);
+
+    if (session.loadNextTextWindow && !loaded.textDone && loaded.nextTextOffset !== undefined) {
+      let nextOffset = loaded.nextTextOffset;
+      let done = false;
+      let windows = 0;
+      while (!done && windows < MAX_STREAM_WINDOWS_PER_CHAPTER && hits.length < maxHits && !options.signal?.aborted) {
+        const win = await session.loadNextTextWindow(chapterIndex, nextOffset);
+        if (options.signal?.aborted) break;
+        scanChunk(chapterIndex, loaded.title || chapterTitle, win.text, win.startOffset);
+        done = win.done || win.nextOffset <= nextOffset;
+        nextOffset = win.nextOffset;
+        windows += 1;
+        if (windows % 4 === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      }
+    }
+    options.onProgress?.(chapterIndex + 1, total);
+    if (chapterIndex % 3 === 2) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  return hits;
+}
+
 const INDEX_VERSION = { txt: 2, epub: 6 } as const;
 const STREAM_WINDOW_BYTES = 128 * 1024;
 const STREAM_LOOKAHEAD_BYTES = 16 * 1024;

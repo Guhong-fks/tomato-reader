@@ -277,3 +277,30 @@ test('deflate output larger than the declared chapter size is stopped during bou
   await assert.rejects(harness.withBytes(bytes,
     (file) => harness.api.buildEpubReaderIndex(file, 'fallback.epub')), /超出声明大小|校验失败/);
 });
+
+test('extractEpubCover extracts declared PNG cover from EPUB metadata/manifest and returns null when absent', async () => {
+  const harness = loadEpub();
+  const tinyPng = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x20,
+    0x08, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  ]);
+  const opfWithCover = '<?xml version="1.0"?><package><metadata><title>有封面</title><meta name="cover" content="cover-img"/></metadata>'
+    + '<manifest><item id="cover-img" href="images/cover.png" media-type="image/png"/>'
+    + '<item id="first" href="chapter1.xhtml" media-type="application/xhtml+xml"/></manifest>'
+    + '<spine><itemref idref="first"/></spine></package>';
+  const withCoverBytes = zip([
+    { name: 'META-INF/container.xml', content: container, method: 0 },
+    { name: 'OPS/book.opf', content: opfWithCover, method: 8 },
+    { name: 'OPS/chapter1.xhtml', content: chapterOne, method: 8 },
+    { name: 'OPS/images/cover.png', content: tinyPng, method: 0 },
+  ]);
+  const cover = await harness.withBytes(withCoverBytes, (file) => harness.api.extractEpubCover(file));
+  assert.ok(cover);
+  assert.equal(cover.extension, 'png');
+  assert.equal(cover.bytes.length, tinyPng.length);
+
+  const noCover = await harness.withBytes(epub(), (file) => harness.api.extractEpubCover(file));
+  assert.equal(noCover, null);
+});

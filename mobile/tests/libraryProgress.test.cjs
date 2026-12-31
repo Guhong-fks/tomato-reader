@@ -6,22 +6,24 @@ const { test } = require('node:test');
 const ts = require('typescript');
 
 function loadRepository(database) {
-  const sourcePath = path.join(__dirname, '../src/libraryRepository.ts');
-  const code = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const result = { exports: {} };
-  vm.runInNewContext(code, {
-    exports: result.exports,
-    module: result,
-    require(id) {
-      if (id === 'expo-sqlite') return { openDatabaseAsync: async () => database };
-      return require(id);
-    },
-    Date,
-    Error,
+  const loadTs = (filePath, req) => {
+    const code = ts.transpileModule(fs.readFileSync(filePath, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const result = { exports: {} };
+    vm.runInNewContext(code, {
+      exports: result.exports,
+      module: result,
+      require: req,
+      Date, Error, Math, Map, Number, JSON, Set, String,
+    });
+    return result.exports;
+  };
+  return loadTs(path.join(__dirname, '../src/libraryRepository.ts'), (id) => {
+    if (id === 'expo-sqlite') return { openDatabaseAsync: async () => database };
+    if (id === './libraryBackup') return loadTs(path.join(__dirname, '../src/libraryBackup.ts'), (dep) => require(dep));
+    return require(id);
   });
-  return result.exports;
 }
 
 test('reading progress migration adds a byte offset and round trips it without losing old scroll fields', async () => {

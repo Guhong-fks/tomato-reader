@@ -12,7 +12,12 @@ import {
 } from 'react-native';
 
 import type { Book, DownloadTask, Progress } from './libraryRepository';
-import { loadProgress } from './libraryRepository';
+import {
+  clearSearchHistory,
+  loadProgress,
+  loadSearchHistory,
+  saveSearchHistoryTerm,
+} from './libraryRepository';
 import type { BookReaderChapter, BookReaderSession } from './bookReader';
 import { createOnlineReaderSession } from './onlineReader';
 import { styles } from './appStyles';
@@ -103,11 +108,22 @@ export default function NetworkImportScreen({
   const [chapterRangeStart, setChapterRangeStart] = useState('1');
   const [chapterRangeEnd, setChapterRangeEnd] = useState('');
   const [remoteBusy, setRemoteBusy] = useState(false);
+  const [loadingStage, setLoadingStage] = useState('');
   const [remoteError, setRemoteError] = useState('');
+  const [searchHistory, setSearchHistory] = useState<string[]>([]);
 
   useEffect(() => {
     setSelectedRemote(null);
   }, [downloadResetKey]);
+
+  useEffect(() => {
+    if (!visible || typeof loadSearchHistory !== 'function') return;
+    let active = true;
+    void Promise.resolve(loadSearchHistory())
+      .then((history) => { if (active && Array.isArray(history)) setSearchHistory(history); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [visible]);
 
   const cancelNetworkImport = () => {
     importController.current?.abort();
@@ -115,6 +131,7 @@ export default function NetworkImportScreen({
     setSourceSearchStatus((current) => current.map((status) => status.state === 'searching'
       ? { ...status, state: 'stopped', message: '此次搜索已停止，可重新搜索' } : status));
     setRemoteBusy(false);
+    setLoadingStage('');
   };
 
   const closeNetworkImport = () => {
@@ -138,6 +155,7 @@ export default function NetworkImportScreen({
     const controller = new AbortController();
     importController.current = controller;
     setRemoteBusy(true);
+    setLoadingStage(`正在获取《${book.title}》目录…`);
     setRemoteError('');
     setRemoteChapters([]);
     setChapterRangeStart('1');
@@ -159,6 +177,7 @@ export default function NetworkImportScreen({
         : catalog.chapters.find((chapter) => chapter.accessible !== false && /第.+[章回节]/.test(chapter.title))
           ?? catalog.chapters.find((chapter) => chapter.accessible !== false);
       if (!first) throw new Error('目录中没有可试读的章节');
+      setLoadingStage(`已获取 ${catalog.chapters.length} 章目录，正在试读首章验证正文…`);
       const preview = await getReaderChapter(book.id, first.id, first.title, controller.signal);
       if (controller.signal.aborted) return;
       verifyWebPreview(`试读第 ${catalog.chapters.indexOf(first) + 1} 章 · ${preview.text.length} 字\n${preview.text.slice(0, 240)}`);
@@ -172,13 +191,16 @@ export default function NetworkImportScreen({
       if (importController.current === controller) {
         importController.current = null;
         setRemoteBusy(false);
+        setLoadingStage('');
       }
     }
   };
 
-  const runSearch = async () => {
+  const runSearch = async (overrideQuery?: string) => {
     if (remoteBusy) return;
-    const input = parseNetworkImportInput(remoteQuery);
+    const rawQuery = overrideQuery ?? remoteQuery;
+    if (overrideQuery !== undefined) setRemoteQuery(overrideQuery);
+    const input = parseNetworkImportInput(rawQuery);
     if (input.kind === 'error') { setRemoteError(input.message); return; }
     Keyboard.dismiss();
     setRemoteError('');
@@ -190,10 +212,15 @@ export default function NetworkImportScreen({
     setRemoteChapters([]);
     if (input.kind === 'links') {
       if (input.links.length > 1) { setImportLinks(input.links); return; }
+    } else if (typeof saveSearchHistoryTerm === 'function') {
+      void Promise.resolve(saveSearchHistoryTerm(input.keyword))
+        .then((next) => { if (Array.isArray(next)) setSearchHistory(next); })
+        .catch(() => {});
     }
     const controller = new AbortController();
     importController.current = controller;
     setRemoteBusy(true);
+    setLoadingStage(input.kind === 'links' ? '正在解析链接…' : '正在聚合搜索书源…');
     try {
       if (input.kind === 'links') {
         const book = await resolveBookLink(input.links[0]);
@@ -216,6 +243,7 @@ export default function NetworkImportScreen({
       if (importController.current === controller) {
         importController.current = null;
         setRemoteBusy(false);
+        setLoadingStage('');
       }
     }
   };
@@ -390,6 +418,36 @@ export default function NetworkImportScreen({
                         </Pressable>)}
                       </ScrollView>
                     </View> : null}
+                    {!remoteBusy && !remoteQuery.trim() && !remoteBooks.length && !importLinks.length && searchHistory.length ? (
+                      <View style={styles.webPreview}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                          <Text style={styles.searchIntroCaption}>最近搜索</Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="清空搜索历史"
+                            onPress={() => {
+                              setSearchHistory([]);
+                              if (typeof clearSearchHistory === 'function') void clearSearchHistory().catch(() => {});
+                            }}
+                          >
+                            <Text style={styles.remoteBackText}>清空</Text>
+                          </Pressable>
+                        </View>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                          {searchHistory.map((term) => (
+                            <Pressable
+                              key={term}
+                              accessibilityRole="button"
+                              accessibilityLabel={`搜索历史 ${term}`}
+                              style={styles.sourceChip}
+                              onPress={() => void runSearch(term)}
+                            >
+                              <Text style={styles.sourceChipText}>{term}</Text>
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    ) : null}
                     {!remoteBusy && !remoteBooks.length && !importLinks.length && importedWebBooks.length ? <View style={styles.webPreview}>
                       <Text style={styles.searchIntroCaption}>已导入网页 · 再次打开可检查目录</Text>
                       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -483,6 +541,7 @@ export default function NetworkImportScreen({
                     </Text>
                   ) : null}
                   {networkError || remoteError ? <Text style={styles.error}>{remoteError || networkError}</Text> : null}
+                  {remoteBusy && loadingStage ? <Text style={styles.downloadProgress}>{loadingStage}</Text> : null}
                   {remoteBusy ? <ActivityIndicator color="#b64c3d" style={{ marginTop: 12 }} /> : null}
                 </>
               )}
