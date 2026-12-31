@@ -434,8 +434,8 @@ export default function ShelfScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`打开《${item.book.title}》，${item.book.chapterCount}${item.book.format === 'pdf' ? '页' : '章'}`}
-              accessibilityHint="点击阅读，长按打开书籍管理"
-              disabled={busy || updatingBookId === item.book.id}
+              accessibilityHint={updatingBookId === item.book.id ? '正在后台更新，点击仍可立即阅读，长按打开书籍管理' : '点击阅读，长按打开书籍管理'}
+              disabled={busy || deletingBookId === item.book.id}
               style={({ pressed }) => [styles.bookCardMain, pressed && styles.pressed]}
               onPress={() => onOpenBook(item.book)}
               onLongPress={() => openBookManager(item.book)}

@@ -55,6 +55,10 @@ type ReaderScreenProps = {
   isOnShelf?: boolean;
   onAddToShelf?(): Promise<void>;
   onConvertToOffline?(): void;
+  updateStatusText?: string;
+  updateNotice?: string;
+  updatePausePending?: boolean;
+  onPauseUpdate?(): void;
   error: string;
   onClose(): void;
   onError(error: string): void;
@@ -100,6 +104,10 @@ export default function ReaderScreen({
   isOnShelf,
   onAddToShelf,
   onConvertToOffline,
+  updateStatusText,
+  updateNotice,
+  updatePausePending,
+  onPauseUpdate,
   error,
   onClose,
   onError,
@@ -850,10 +858,35 @@ export default function ReaderScreen({
       ) : (
         <View pointerEvents="none" style={styles.readerMinimalHeader}>
           <Text style={[styles.readerChapterBadge, { backgroundColor: theme.badgeBackground, color: theme.badgeText }]} numberOfLines={1}>
-            {currentChapter.title}
+            {updateStatusText ? `${currentChapter.title} · 更新中` : currentChapter.title}
           </Text>
         </View>
       )}
+      {showChrome && updateStatusText ? (
+        <View style={[styles.readerUpdateBar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+          <Text style={[styles.readerUpdateBarText, { color: theme.muted }]} numberOfLines={1}>
+            {updateStatusText}
+          </Text>
+          {onPauseUpdate ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="暂停后台更新"
+              disabled={updatePausePending}
+              style={({ pressed }) => [styles.readerUpdatePauseButton, { backgroundColor: theme.control }, pressed && styles.pressed]}
+              onPress={onPauseUpdate}
+            >
+              <Text style={[styles.readerUpdatePauseText, { color: theme.controlText }]}>
+                {updatePausePending ? '暂停中' : '暂停'}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      {updateNotice ? (
+        <View pointerEvents="none" style={styles.readerUpdateNoticeWrap}>
+          <Text style={[styles.readerUpdateNoticeText, { backgroundColor: theme.accent }]}>{updateNotice}</Text>
+        </View>
+      ) : null}
       <Animated.View
         pointerEvents={closing ? 'none' : 'auto'}
         style={[styles.readerContentViewport, { transform: [{ translateX: pageTransitionX }] }]}

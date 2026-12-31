@@ -2,6 +2,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { strFromU8, strToU8 } from 'fflate';
 
 import { type Chapter } from './epub';
+import { withBookFileCommit, withBookFileRead } from './bookFileLock';
 import { deleteCachedChapters, isChapterCached } from './chapterCache';
 import { createTxtMarkerScanner } from './txtMetadata';
 import { createLocalId } from './id';
@@ -435,7 +436,7 @@ export async function appendTomatoChapters(
 
   staged.create({ intermediates: true });
   try {
-    const originalChapterCount = await copyFile(file, staged);
+    const originalChapterCount = await withBookFileRead(book.id, () => copyFile(file, staged));
     if (originalChapterCount !== book.chapterCount) throw new Error('原文件章节数量校验失败，未执行更新');
     const appendHandle = await openWriter(staged, true);
     try {
@@ -461,23 +462,25 @@ export async function appendTomatoChapters(
 
     const beforeCount = book.chapterCount;
     const afterCount = beforeCount + completedChapters.length;
-    const journal: UpdateJournal = { version: 2, beforeCount, afterCount, originalUri: original.uri, stagedUri: staged.uri };
-    const journalTemp = new File(`${backup.uri}.tmp`);
-    journalTemp.create({ overwrite: true });
-    journalTemp.write(JSON.stringify(journal));
-    journalTemp.moveSync(backup);
-    file.moveSync(original);
-    const target = new File(book.uri);
-    staged.moveSync(target);
-    try {
-      await saveTomatoUpdate(book.id, afterCount, completedChapters);
-    } catch (error) {
-      if (target.exists) target.delete();
-      original.moveSync(new File(book.uri));
-      backup.delete();
-      throw error;
-    }
-    try { original.delete(); backup.delete(); } catch { /* Startup recovery completes cleanup. */ }
+    await withBookFileCommit(book.id, async () => {
+      const journal: UpdateJournal = { version: 2, beforeCount, afterCount, originalUri: original.uri, stagedUri: staged.uri };
+      const journalTemp = new File(`${backup.uri}.tmp`);
+      journalTemp.create({ overwrite: true });
+      journalTemp.write(JSON.stringify(journal));
+      journalTemp.moveSync(backup);
+      file.moveSync(original);
+      const target = new File(book.uri);
+      staged.moveSync(target);
+      try {
+        await saveTomatoUpdate(book.id, afterCount, completedChapters);
+      } catch (error) {
+        if (target.exists) target.delete();
+        original.moveSync(new File(book.uri));
+        backup.delete();
+        throw error;
+      }
+      try { original.delete(); backup.delete(); } catch { /* Startup recovery completes cleanup. */ }
+    });
     return { count: completedChapters.length, paused };
   } catch (error) {
     try { await recoverTomatoUpdates([book]); } catch (recoveryError) {

@@ -18,6 +18,7 @@ function loadBookReader() {
       if (id === 'expo-file-system') return { Directory: class {}, File: class {}, FileMode: {}, Paths: {} };
       if (id === 'fflate') return { strFromU8: () => '' };
       if (id === './txtMetadata') return { createTxtMarkerScanner: () => ({}), TXT_EXPORT_HEADER: '', TXT_SCAN_CHUNK_BYTES: 1024 };
+      if (id === './bookFileLock') return { withBookFileRead: async (_id, fn) => fn(), withBookFileCommit: async (_id, fn) => fn() };
       if (id === './epub') return {};
       return require(id);
     },

@@ -70,13 +70,57 @@ export default function App() {
   const [updatingBookId, setUpdatingBookId] = useState('');
   const [updatePausePending, setUpdatePausePending] = useState(false);
   const [bookUpdateProgress, setBookUpdateProgress] = useState('');
+  const [readerUpdateNotice, setReaderUpdateNotice] = useState<{ bookId: string; message: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showRemote, setShowRemote] = useState(false);
   const [remoteError, setRemoteError] = useState('');
   const [downloadResetKey, setDownloadResetKey] = useState(0);
+  const screenRef = useRef<Screen>(screen);
+  screenRef.current = screen;
+  const readerUpdateNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onlineReaderController = useRef<AbortController | null>(null);
   const updatePauseRequested = useRef(false);
+
+  const showReaderUpdateNotice = useCallback((bookId: string, text: string) => {
+    if (readerUpdateNoticeTimer.current) clearTimeout(readerUpdateNoticeTimer.current);
+    setReaderUpdateNotice({ bookId, message: text });
+    readerUpdateNoticeTimer.current = setTimeout(() => {
+      readerUpdateNoticeTimer.current = null;
+      setReaderUpdateNotice((current) => current?.bookId === bookId ? null : current);
+    }, 4000);
+  }, []);
+
+  useEffect(() => () => {
+    if (readerUpdateNoticeTimer.current) clearTimeout(readerUpdateNoticeTimer.current);
+  }, []);
+
+  const refreshActiveReaderAfterUpdate = useCallback(async (
+    updatedBook: Book,
+    result: { count: number; paused: boolean },
+  ): Promise<boolean> => {
+    const active = screenRef.current;
+    if (active.kind !== 'reader' || active.readerSource !== 'local' || active.book.id !== updatedBook.id) {
+      return false;
+    }
+    if (result.count > 0) {
+      try {
+        const refreshedReader = await openBookReader(updatedBook);
+        setScreen((current) => (
+          current.kind === 'reader' && current.readerSource === 'local' && current.book.id === updatedBook.id
+            ? { ...current, book: updatedBook, reader: refreshedReader }
+            : current
+        ));
+      } catch {
+        // Keep current reader session intact; next chapter open or reopen will pick up the updated file.
+      }
+    }
+    const notice = result.paused
+      ? (result.count ? `更新已暂停，已追加 ${result.count} 章，目录已更新` : '更新已暂停，尚未写入新章节')
+      : `已追加 ${result.count} 个新章节，目录已更新`;
+    showReaderUpdateNotice(updatedBook.id, notice);
+    return true;
+  }, [showReaderUpdateNotice]);
 
   const refresh = useCallback(async () => setBooks(await loadShelfBooks()), []);
   const handleShelfSortModeChange = useCallback((mode: ShelfSortMode) => {
@@ -236,12 +280,18 @@ export default function App() {
         () => updatePauseRequested.current,
       );
       await refresh();
-      if (result.paused) {
-        Alert.alert('更新已暂停', result.count
-          ? `已将 ${result.count} 个已完成章节追加到原 TXT 文件末尾。再次点击“更新”即可继续。`
-          : '本次更新已暂停，尚未写入新章节。再次点击“更新”即可继续。');
-      } else {
-        Alert.alert('更新完成', `已将 ${result.count} 个新章节追加到原 TXT 文件末尾。`);
+      const updatedTargetBook: Book = { ...book, officialBookId, chapterCount: localContent.chapterCount + result.count };
+      const handledInReader = typeof refreshActiveReaderAfterUpdate === 'function'
+        ? await refreshActiveReaderAfterUpdate(updatedTargetBook, result)
+        : false;
+      if (!handledInReader) {
+        if (result.paused) {
+          Alert.alert('更新已暂停', result.count
+            ? `已将 ${result.count} 个已完成章节追加到原 TXT 文件末尾。再次点击“更新”即可继续。`
+            : '本次更新已暂停，尚未写入新章节。再次点击“更新”即可继续。');
+        } else {
+          Alert.alert('更新完成', `已将 ${result.count} 个新章节追加到原 TXT 文件末尾。`);
+        }
       }
     } catch (e) {
       Alert.alert('检查更新失败', message(e));
@@ -608,6 +658,10 @@ export default function App() {
             void convertOnlineBookToOffline(screen.book);
           } : undefined}
           error={error}
+          updateStatusText={screen.readerSource === 'local' && updatingBookId === screen.book.id ? bookUpdateProgress : undefined}
+          updateNotice={readerUpdateNotice?.bookId === screen.book.id ? readerUpdateNotice.message : undefined}
+          updatePausePending={screen.readerSource === 'local' && updatingBookId === screen.book.id ? updatePausePending : false}
+          onPauseUpdate={screen.readerSource === 'local' && updatingBookId === screen.book.id ? () => pauseBookUpdate(screen.book.id) : undefined}
           onClose={() => {
             if (screen.readerSource === 'online') {
               onlineReaderController.current?.abort();

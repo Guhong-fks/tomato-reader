@@ -41,11 +41,11 @@ function loadReader({ legacyIndex } = {}) {
     require(id) {
       if (id === 'fflate') return fflate;
       if (id === 'expo-file-system') return { File, Directory, FileMode, Paths: { cache: 'cache' } };
-      if (id === './txtMetadata' || id === './epub') {
+      if (id === './txtMetadata' || id === './epub' || id === './bookFileLock') {
         const source = fs.readFileSync(path.join(__dirname, '../src', `${id}.ts`), 'utf8');
         const metadata = { exports: {} };
         const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-        vm.runInNewContext(code, { exports: metadata.exports, module: metadata, Uint8Array, setTimeout,
+        vm.runInNewContext(code, { exports: metadata.exports, module: metadata, Uint8Array, setTimeout, Map, Promise, Math,
           require: (name) => name === 'expo-file-system' ? { FileMode } : require(name) });
         return metadata.exports;
       }

@@ -1,5 +1,6 @@
 import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import { strFromU8 } from 'fflate';
+import { withBookFileRead } from './bookFileLock';
 import { createTxtMarkerScanner, TXT_EXPORT_HEADER, TXT_SCAN_CHUNK_BYTES } from './txtMetadata';
 
 import {
@@ -147,11 +148,13 @@ export async function openBookReader(book: Book): Promise<BookReaderSession> {
     throw new Error('PDF 书籍请使用逐页阅读器打开');
   }
   const format: TextEpubFormat = book.format;
-  const file = new File(book.uri);
-  if (!file.exists) throw new Error('本地书籍文件不存在，请重新导入');
+  return withBookFileRead(book.id, async () => {
+    const file = new File(book.uri);
+    if (!file.exists) throw new Error('本地书籍文件不存在，请重新导入');
 
-  const index = await getOrBuildIndex(book, format, file);
-  return sessionForIndex(file, index);
+    const index = await getOrBuildIndex(book, format, file);
+    return sessionForIndex(book.id, file, index);
+  });
 }
 
 export function deleteBookReaderIndex(bookId: string): void {
@@ -199,11 +202,11 @@ async function getOrBuildIndex(book: Book, format: TextEpubFormat, file: File): 
   return index;
 }
 
-function sessionForIndex(file: File, index: CachedBookIndex): BookReaderSession {
+function sessionForIndex(bookId: string, file: File, index: CachedBookIndex): BookReaderSession {
   const session: BookReaderSession = {
     title: index.title,
     chapters: index.chapters.map(({ title }) => ({ title })),
-    loadChapter: async (chapterIndex, textOffset = 0) => {
+    loadChapter: async (chapterIndex, textOffset = 0) => withBookFileRead(bookId, async () => {
       const chapter = index.chapters[chapterIndex];
       if (!chapter) throw new Error('章节索引无效');
       if (chapter.locator.kind === 'epub') {
@@ -218,7 +221,7 @@ function sessionForIndex(file: File, index: CachedBookIndex): BookReaderSession 
         return { title: chapter.title, ...window, startTextOffset: window.startOffset, nextTextOffset: window.nextOffset, textDone: window.done };
       }
       return readTextChapter(file, chapter.title, chapter.locator);
-    },
+    }),
   };
   if (index.format === 'epub') {
     const sourceIndexes = index.chapters.map(({ locator }) => (locator as EpubChapterLocator).sourceIndex);
@@ -232,14 +235,14 @@ function sessionForIndex(file: File, index: CachedBookIndex): BookReaderSession 
     session.toStoredProgress = (progress) => ({ ...progress, chapterIndex: sourceIndexes[progress.chapterIndex] });
   }
   if (index.chapters.some(({ locator }) => locator.kind === 'stream')) {
-    session.loadNextTextWindow = async (chapterIndex, offset) => {
+    session.loadNextTextWindow = async (chapterIndex, offset) => withBookFileRead(bookId, () => {
       const chapter = index.chapters[chapterIndex];
       if (!chapter || chapter.locator.kind !== 'stream') throw new Error('TXT 章节索引无效');
       if (!Number.isSafeInteger(offset) || offset < chapter.locator.start || offset > chapter.locator.end) {
         throw new Error('TXT 章节偏移无效');
       }
       return readTextWindow(file, chapter.locator, offset);
-    };
+    });
   }
   return session;
 }
